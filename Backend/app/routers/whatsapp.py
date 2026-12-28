@@ -7,6 +7,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
+from google.genai.errors import APIError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -264,12 +265,28 @@ def _process_incoming_message(
         (item.sender, item.content)
         for item in reversed(history_messages)
     ]
-    reply = generate_receptionist_reply(
-        db,
-        business,
-        incoming.content,
-        history=history,
-    )
+    try:
+        reply = generate_receptionist_reply(
+            db,
+            business,
+            incoming.content,
+            history=history,
+        )
+    except (APIError, RuntimeError) as error:
+        logger.warning(
+            "WhatsApp AI reply failed; handing conversation to the business",
+            extra={
+                "conversation_id": conversation.id,
+                "external_message_id": external_message_id,
+                "error_type": type(error).__name__,
+            },
+        )
+        conversation.status = "human"
+        reply = (
+            "Your message has been saved for the business team. "
+            "I cannot answer right now; please contact the business directly "
+            "if you need immediate help."
+        )
     delivery = _queue_reply(db, conversation, reply, f"+{sender}")
     delivery_id = delivery.id
     db.commit()
