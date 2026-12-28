@@ -54,6 +54,14 @@ Add these environment variables in Render. Keep secret values in the provider’
 | `SECRET_KEY` | A strong, randomly generated secret |
 | `GEMINI_API_KEY` | Your Gemini API key |
 | `FRONTEND_ORIGINS` | The exact Vercel site origin, e.g. `https://your-project.vercel.app` (no trailing slash) |
+| `ENABLE_IN_PROCESS_SCHEDULER` | Set to `false`; run the scheduler in a separate worker |
+| `ENVIRONMENT` | `production` |
+
+For production, create a second Render service for `Backend/worker.py`:
+
+- **Start command:** `python worker.py`
+- **In-process scheduler:** keep `ENABLE_IN_PROCESS_SCHEDULER=false`
+- **Health check:** `/health` for the API and `/ready` before routing traffic
 
 Generate a secret locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. After the first frontend deployment gives you its URL, set `FRONTEND_ORIGINS` to that origin and redeploy/restart the backend.
 

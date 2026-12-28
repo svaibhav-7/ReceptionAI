@@ -1,8 +1,13 @@
 from contextlib import asynccontextmanager
+import time
+import logging
+from collections import defaultdict, deque
+from threading import Lock
 
 from apscheduler.schedulers.background import BackgroundScheduler
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
 
 from app.core.config import settings
 from app.routers.admin import router as admin_router
@@ -16,36 +21,77 @@ from app.services.notification_service import run_reminder_scan
 from app.services.whatsapp_service import process_due_whatsapp_deliveries
 
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    scheduler = BackgroundScheduler(timezone="UTC")
-    scheduler.add_job(
-        run_reminder_scan,
-        trigger="interval",
-        minutes=1,
-        id="appointment-reminder-scan",
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
-    )
-    scheduler.add_job(
-        process_due_whatsapp_deliveries,
-        trigger="interval",
-        seconds=30,
-        id="whatsapp-outbound-retry",
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
-    )
-    scheduler.start()
+    scheduler = None
+    if settings.ENABLE_IN_PROCESS_SCHEDULER:
+        scheduler = BackgroundScheduler(timezone="UTC")
+        scheduler.add_job(
+            run_reminder_scan,
+            trigger="interval",
+            minutes=1,
+            id="appointment-reminder-scan",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+        scheduler.add_job(
+            process_due_whatsapp_deliveries,
+            trigger="interval",
+            seconds=30,
+            id="whatsapp-outbound-retry",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+        )
+        scheduler.start()
     app.state.reminder_scheduler = scheduler
     try:
         yield
     finally:
-        scheduler.shutdown(wait=False)
+        if scheduler is not None:
+            scheduler.shutdown(wait=False)
 
 
 app = FastAPI(title="ReceptionAI", lifespan=lifespan)
+app.state.rate_limit = defaultdict(deque)
+app.state.rate_limit_lock = Lock()
+
+@app.middleware("http")
+async def production_middleware(request: Request, call_next):
+    if settings.RATE_LIMIT_PER_MINUTE > 0:
+        now = time.monotonic()
+        client = request.client.host if request.client else "unknown"
+        key = (client, request.url.path)
+        with app.state.rate_limit_lock:
+            timestamps = app.state.rate_limit[key]
+            cutoff = now - 60
+            while timestamps and timestamps[0] <= cutoff:
+                timestamps.popleft()
+            if len(timestamps) >= settings.RATE_LIMIT_PER_MINUTE:
+                return Response(
+                    content='{"detail":"Too many requests."}',
+                    status_code=429,
+                    media_type="application/json",
+                    headers={"Retry-After": "60"},
+                )
+            timestamps.append(now)
+
+    response = await call_next(request)
+    if settings.SECURITY_HEADERS_ENABLED:
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+        if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains"
+            )
+    return response
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -74,3 +120,24 @@ def home():
 @app.get("/health")
 def health():
     return {"status": "healthy"}
+
+
+@app.get("/ready")
+def readiness():
+    from app.database.connection import SessionLocal
+
+    try:
+        with SessionLocal() as db:
+            db.execute(text("SELECT 1"))
+        return {
+            "status": "ready",
+            "database": "connected",
+            "in_process_scheduler": settings.ENABLE_IN_PROCESS_SCHEDULER,
+        }
+    except Exception:
+        logger.exception("Readiness database check failed")
+        return Response(
+            content='{"status":"not_ready","database":"disconnected"}',
+            status_code=503,
+            media_type="application/json",
+        )

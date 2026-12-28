@@ -1,9 +1,12 @@
-from pydantic_settings import BaseSettings
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
     DATABASE_URL: str
-    SECRET_KEY: str
+    SECRET_KEY: str = Field(min_length=32)
     GEMINI_API_KEY: str
     GEMINI_MODEL: str = "gemini-3.8-flash"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
@@ -12,9 +15,20 @@ class Settings(BaseSettings):
     META_APP_SECRET: str = ""
     WHATSAPP_CREDENTIALS_ENCRYPTION_KEY: str = ""
     WHATSAPP_GRAPH_API_VERSION: str = "v27.0"
+    ENABLE_IN_PROCESS_SCHEDULER: bool = False
+    RATE_LIMIT_PER_MINUTE: int = 60
+    SECURITY_HEADERS_ENABLED: bool = True
+    ENVIRONMENT: str = "development"
 
-    class Config:
-        env_file = ".env"
+    @field_validator("FRONTEND_ORIGINS")
+    @classmethod
+    def validate_frontend_origins(cls, value: str) -> str:
+        origins = [item.strip().rstrip("/") for item in value.split(",") if item.strip()]
+        if not origins:
+            raise ValueError("FRONTEND_ORIGINS must contain at least one origin.")
+        if any(origin == "*" for origin in origins):
+            raise ValueError("FRONTEND_ORIGINS cannot contain wildcard origins.")
+        return ",".join(origins)
 
 
 settings = Settings()
