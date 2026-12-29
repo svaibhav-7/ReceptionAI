@@ -8,7 +8,7 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     env:
-      DATABASE_URL: sqlite+pysqlite:///:memory:
+      DATABASE_URL: "sqlite+pysqlite:///:memory:"
       SECRET_KEY: ci-only-secret-key-that-is-at-least-32-characters
       GEMINI_API_KEY: ci-placeholder
       FRONTEND_ORIGINS: http://localhost:5173
