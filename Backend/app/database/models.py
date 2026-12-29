@@ -235,6 +235,10 @@ class WhatsAppOutboundMessage(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     provider_message_id: Mapped[str | None] = mapped_column(String(255), unique=True)
+    message_type: Mapped[str] = mapped_column(String(16), default="text", nullable=False)
+    template_name: Mapped[str | None] = mapped_column(String(255))
+    template_language: Mapped[str | None] = mapped_column(String(16))
+    template_parameters: Mapped[list[str] | None] = mapped_column(JSON)
     last_error: Mapped[str | None] = mapped_column(Text)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

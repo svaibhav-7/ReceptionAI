@@ -38,6 +38,8 @@ python -m app.database.init_db
 
 Do not use `init_db` as a migration for an existing database. For an existing database, review and apply the needed migrations in the Supabase SQL Editor before deploying. In particular, apply [`../Backend/migrations/20261224_whatsapp_webhooks.sql`](../Backend/migrations/20261224_whatsapp_webhooks.sql) before enabling WhatsApp on an existing database.
 
+For Alembic-managed deployments, run `alembic upgrade head` from `Backend` after setting `DATABASE_URL`. Treat migrations as a reviewed deployment step: back up the database, run upgrades during a deployment window, and verify `/ready` before routing traffic.
+
 ### 2. Deploy the backend to Render
 
 Create a Render Web Service from the GitHub repository and use:

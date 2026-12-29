@@ -15,10 +15,14 @@ class Settings(BaseSettings):
     META_APP_SECRET: str = ""
     WHATSAPP_CREDENTIALS_ENCRYPTION_KEY: str = ""
     WHATSAPP_GRAPH_API_VERSION: str = "v27.0"
+    WHATSAPP_REMINDER_TEMPLATE_24H: str = ""
+    WHATSAPP_REMINDER_TEMPLATE_2H: str = ""
+    WHATSAPP_REMINDER_TEMPLATE_LANGUAGE: str = "en"
     ENABLE_IN_PROCESS_SCHEDULER: bool = False
     RATE_LIMIT_PER_MINUTE: int = 60
     SECURITY_HEADERS_ENABLED: bool = True
     ENVIRONMENT: str = "development"
+    REDIS_URL: str = ""
 
     @field_validator("FRONTEND_ORIGINS")
     @classmethod

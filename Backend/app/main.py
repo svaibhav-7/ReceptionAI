@@ -66,6 +66,30 @@ async def production_middleware(request: Request, call_next):
         now = time.monotonic()
         client = request.client.host if request.client else "unknown"
         key = (client, request.url.path)
+        if settings.REDIS_URL:
+            try:
+                import redis
+
+                redis_client = redis.Redis.from_url(
+                    settings.REDIS_URL,
+                    decode_responses=True,
+                    socket_connect_timeout=2,
+                    socket_timeout=2,
+                )
+                minute = int(now // 60)
+                redis_key = f"receptionai:rate:{client}:{request.url.path}:{minute}"
+                count = redis_client.incr(redis_key)
+                if count == 1:
+                    redis_client.expire(redis_key, 60)
+                if count > settings.RATE_LIMIT_PER_MINUTE:
+                    return Response(
+                        content='{"detail":"Too many requests."}',
+                        status_code=429,
+                        media_type="application/json",
+                        headers={"Retry-After": "60"},
+                    )
+            except Exception:
+                logger.exception("Redis rate limiter unavailable; using in-memory fallback")
         with app.state.rate_limit_lock:
             timestamps = app.state.rate_limit[key]
             cutoff = now - 60

@@ -72,6 +72,11 @@ def queue_whatsapp_message(
     db: Session,
     message: Message,
     recipient: str,
+    *,
+    message_type: str = "text",
+    template_name: str | None = None,
+    template_language: str = "en",
+    template_parameters: list[str] | None = None,
 ) -> WhatsAppOutboundMessage:
     delivery = WhatsAppOutboundMessage(
         message=message,
@@ -79,6 +84,10 @@ def queue_whatsapp_message(
         status="pending",
         attempts=0,
         next_attempt_at=None,
+        message_type=message_type,
+        template_name=template_name,
+        template_language=template_language,
+        template_parameters=template_parameters,
     )
     db.add(delivery)
     db.flush()
@@ -90,6 +99,11 @@ def send_whatsapp_message(
     access_token: str,
     recipient: str,
     message: str,
+    *,
+    message_type: str = "text",
+    template_name: str | None = None,
+    template_language: str = "en",
+    template_parameters: list[str] | None = None,
 ) -> str:
     if len(message) > MAX_TEXT_LENGTH:
         raise WhatsAppDeliveryError(
@@ -102,6 +116,35 @@ def send_whatsapp_message(
         )
 
     url = f"https://graph.facebook.com/{version}/{phone_number_id}/messages"
+    payload = {
+        "messaging_product": "whatsapp",
+        "recipient_type": "individual",
+        "to": recipient,
+    }
+    if message_type == "template":
+        if not template_name:
+            raise WhatsAppDeliveryError(
+                "WhatsApp template name is required."
+            )
+        payload["type"] = "template"
+        payload["template"] = {
+            "name": template_name,
+            "language": {"code": template_language},
+        }
+        if template_parameters:
+            payload["template"]["components"] = [
+                {
+                    "type": "body",
+                    "parameters": [
+                        {"type": "text", "text": parameter[:1024]}
+                        for parameter in template_parameters
+                    ],
+                }
+            ]
+    else:
+        payload["type"] = "text"
+        payload["text"] = {"body": message}
+
     try:
         with httpx.Client(timeout=httpx.Timeout(15.0)) as client:
             response = client.post(
@@ -110,13 +153,7 @@ def send_whatsapp_message(
                     "Authorization": f"Bearer {access_token}",
                     "Content-Type": "application/json",
                 },
-                json={
-                    "messaging_product": "whatsapp",
-                    "recipient_type": "individual",
-                    "to": recipient,
-                    "type": "text",
-                    "text": {"body": message},
-                },
+                json=payload,
             )
     except httpx.TimeoutException as error:
         raise RetryableWhatsAppError(
@@ -222,6 +259,10 @@ def process_whatsapp_delivery(
             access_token,
             recipient,
             content,
+            message_type=delivery.message_type,
+            template_name=delivery.template_name,
+            template_language=delivery.template_language or "en",
+            template_parameters=delivery.template_parameters,
         )
     except RetryableWhatsAppError as error:
         retry_at = current_time + timedelta(

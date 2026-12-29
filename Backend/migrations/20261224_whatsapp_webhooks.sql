@@ -39,3 +39,9 @@ CREATE TABLE IF NOT EXISTS whatsapp_outbound_messages (
 
 CREATE INDEX IF NOT EXISTS ix_whatsapp_outbound_retry
     ON whatsapp_outbound_messages (status, next_attempt_at);
+
+ALTER TABLE whatsapp_outbound_messages
+    ADD COLUMN IF NOT EXISTS message_type VARCHAR(16) NOT NULL DEFAULT 'text',
+    ADD COLUMN IF NOT EXISTS template_name VARCHAR(255),
+    ADD COLUMN IF NOT EXISTS template_language VARCHAR(16),
+    ADD COLUMN IF NOT EXISTS template_parameters JSONB;

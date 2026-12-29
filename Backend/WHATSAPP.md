@@ -29,4 +29,14 @@ Expose `https://<your-domain>/whatsapp/webhook` over HTTPS, configure the same v
 
 The webhook integration sends regular text replies only. Meta limits non-template replies to the active 24-hour customer service window; outside it, an approved message template is required. Meta charges for delivered business messages according to category and recipient market. Review [current WhatsApp pricing](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing) before enabling customer messaging or reminders.
 
+## Appointment reminders
+
+Configure approved templates for `24h` and `2h` reminders:
+
+- `WHATSAPP_REMINDER_TEMPLATE_24H`
+- `WHATSAPP_REMINDER_TEMPLATE_2H`
+- `WHATSAPP_REMINDER_TEMPLATE_LANGUAGE`
+
+The worker submits templates with four body parameters: customer name, service name, appointment date/time, and business name. Create your Meta templates with four body variables in that order. If a template, customer phone, or WhatsApp credential is missing, the reminder is marked `skipped` rather than sent through an unsafe channel.
+
 Meta references: [Webhook setup](https://developers.facebook.com/docs/graph-api/webhooks/getting-started), [WhatsApp message API](https://developers.facebook.com/documentation/business-messaging/whatsapp/reference/whatsapp-business-phone-number/message-api), and [Graph API versions](https://developers.facebook.com/docs/graph-api/changelog/).
