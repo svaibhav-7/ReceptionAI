@@ -4,25 +4,71 @@ The React dashboard and customer-facing clinic preview are built with Vite.
 
 ## Local development
 
-1. Start the FastAPI backend from the `Backend` directory and configure its `.env` first.
-2. Copy `.env.example` to `.env` in this directory. Set `VITE_API_URL` to the backend URL and `VITE_DEMO_BUSINESS_ID` to your business ID.
-3. Install dependencies and start the frontend:
+This setup runs on your computer with SQLite and a deterministic mock receptionist. It does not require Render, Supabase, Redis, a Meta account, or an AI API key. Mock replies are for UI/workflow development only and are not real AI answers.
+
+1. In PowerShell, prepare the backend environment:
 
    ```powershell
-   npm install
+   Set-Location Backend
+   py -3.13 -m venv venv
+   .\venv\Scripts\Activate.ps1
+   python -m pip install -r requirements.txt
+   Copy-Item .env.example .env
+   ```
+
+   If `Backend/.env` already exists, do not overwrite it; set `DATABASE_URL=sqlite:///./receptionai_dev.db`, `AI_MODE=mock`, `ENVIRONMENT=development`, and `RATE_LIMIT_BACKEND=memory` in that local file instead. Redis is not needed locally. The example contains a development-only signing key and must never be used in production.
+
+2. Create the local SQLite schema and start the API:
+
+   ```powershell
+   python -m app.database.init_db
+   uvicorn app.main:app --reload
+   ```
+
+   Keep this terminal open. API docs are available at `http://localhost:8000/docs`; readiness is `http://localhost:8000/ready`.
+
+3. In a second terminal, install frontend packages and start Vite:
+
+   ```powershell
+   Set-Location Frontend
+   Copy-Item .env.example .env
+   npm ci
    npm run dev
    ```
 
-4. Open the Vite URL, create an owner account, then add services, opening hours, FAQs, and optional WhatsApp credentials in **Business & AI** settings.
-5. Preview the customer website at `/demo/<business-id>`. The chat widget can answer questions, request human support, and make bookings when business hours and active services are configured.
+4. Open the Vite URL, create an owner account, then add business details, services, opening hours, and FAQs in **Business & AI** settings. In **AI & FAQs**, set the receptionist name, tone, supported languages, human-escalation guidance, and whether web chat or WhatsApp should process messages. In its **Website** section, choose whether the business already has a website or wants ReceptionAI to publish a hosted page. The hosted page uses the saved profile, active services, opening hours, assistant policy, and FAQs. Open it at `/b/<business-slug>`; the existing `/demo/<business-id>` link continues to work.
+5. To test reminder scanning locally, open another backend terminal, activate `venv`, and run `python worker.py`. Without WhatsApp credentials and approved Meta templates, reminders are skipped; no real messages are sent.
+
+## Google sign-in
+
+Google sign-in is optional. Create a Google OAuth client ID for a **Web application**, add `http://localhost:5173` (and `http://127.0.0.1:5173` if used) as authorized JavaScript origins, then set the same client ID in `Backend/.env` as `GOOGLE_CLIENT_ID` and `Frontend/.env` as `VITE_GOOGLE_CLIENT_ID`. No client secret is needed for this Google Identity Services ID-token flow. If the OAuth consent screen is in testing mode, add your Google account as a test user. Apply database migrations with `alembic upgrade head` before using Google sign-in on an existing database.
+
+Google signup still asks for the business name. The Google account email is used for owner sign-in; the optional preferred business email is saved separately as the business contact address. Google Calendar access is not requested during sign-in and will require a separate consent flow when that integration is implemented.
+
+To try live Gemini responses, set `AI_MODE=gemini` and provide a valid `GEMINI_API_KEY` in `Backend/.env`. Provider pricing and free-tier limits can change, so this is optional and is not part of the zero-cost setup. Production configuration rejects mock AI mode.
 
 For a fresh database, initialize it from `Backend` with `python -m app.database.init_db` before starting the API. Do not run that command against an existing database without first reviewing its migration requirements.
+
+## Platform administrator dashboard
+
+The platform dashboard is separate from business-owner accounts. From the `Backend` directory, apply the database migrations and create the first super administrator once:
+
+```powershell
+alembic upgrade head
+python -m app.bootstrap_admin --email your-admin@example.com --name "Platform Admin"
+```
+
+The bootstrap command prompts for a password without displaying it. Choose a new password with at least 12 characters; do not put it in a command, source file, or `.env`. Bootstrap refuses to create another first administrator after one exists. Additional platform admins can be added from the dashboard by a super admin.
+
+Start the API and frontend using the normal local-development steps, then open `http://localhost:5173/platform-admin/login`. If the local API is configured on port `8001`, start it with `python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8001`.
+
+The dashboard can create owner/business accounts, inspect business and owner contact details, set monthly/yearly subscription metadata, and activate or suspend business accounts. Suspension blocks owner login, the public hosted page, website chat, new bookings, and WhatsApp processing/reminders while retaining existing records. The owner subscription page supports sandbox checkout for local development and Razorpay Checkout when both `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` are configured. Production checkout fails closed if those credentials are missing; sandbox verification is disabled in production. Subscription expiry enters a configurable grace period (`SUBSCRIPTION_GRACE_DAYS`, default 7); after the grace period, customer-facing chat, booking, and WhatsApp features are disabled while the owner can still access billing to renew. The worker scans subscription expirations every five minutes. Plan prices are proposed and must be finalized before live checkout. Admin removal is available only to a super admin; the final active super admin cannot be removed.
 
 For WhatsApp webhook deployment, first apply the existing-database migration and configure backend Meta secrets as described in [Backend/WHATSAPP.md](../Backend/WHATSAPP.md).
 
 The frontend `.env` contains local configuration and must not be committed.
 
-## Free demo deployment
+## Optional hosted demo deployment
 
 This project uses the `Backend` and `Frontend` directories (capitalized). The deployment providers and free-tier limits can change; treat this as a demo setup, not a 24/7 production service.
 

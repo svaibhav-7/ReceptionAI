@@ -1,0 +1,310 @@
+html[data-theme="dark"] {
+  color-scheme: dark;
+  color: #e4ebe5;
+  background: #141a16;
+  --ink: #e4ebe5;
+  --muted: #a4afa7;
+  --line: #303b33;
+  --paper: #1d2520;
+  --canvas: #141a16;
+  --green: #6f9a7c;
+  --green-dark: #5d8568;
+  --green-light: #27382c;
+  --shadow: 0 12px 35px rgba(0, 0, 0, .24);
+}
+
+html[data-theme="dark"] body,
+html[data-theme="dark"] .app-shell,
+html[data-theme="dark"] .main-column,
+html[data-theme="dark"] .page-content,
+html[data-theme="dark"] .platform-admin-page {
+  background: var(--canvas);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .sidebar,
+html[data-theme="dark"] .topbar,
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .stat-card,
+html[data-theme="dark"] .conversation-list,
+html[data-theme="dark"] .conversation-thread,
+html[data-theme="dark"] .chat-panel,
+html[data-theme="dark"] .chat-bottom,
+html[data-theme="dark"] .chat-welcome,
+html[data-theme="dark"] .data-table th,
+html[data-theme="dark"] .auth-form-side,
+html[data-theme="dark"] .platform-admin-header,
+html[data-theme="dark"] .platform-panel,
+html[data-theme="dark"] .platform-metric,
+html[data-theme="dark"] .platform-admin-login-card {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-theme="dark"] .topbar {
+  background: rgba(29, 37, 32, .94);
+}
+
+html[data-theme="dark"] .page-heading h1,
+html[data-theme="dark"] .panel-heading h2,
+html[data-theme="dark"] .conversation-list-head h2,
+html[data-theme="dark"] .stat-copy strong,
+html[data-theme="dark"] .table-primary,
+html[data-theme="dark"] .toolbar-copy strong,
+html[data-theme="dark"] .empty-state strong,
+html[data-theme="dark"] .thread-empty h2,
+html[data-theme="dark"] .settings-form label,
+html[data-theme="dark"] .faq-form label,
+html[data-theme="dark"] .platform-panel-heading h2,
+html[data-theme="dark"] .platform-admin-login-card h1,
+html[data-theme="dark"] .platform-title-row h1,
+html[data-theme="dark"] .platform-business-summary strong,
+html[data-theme="dark"] .platform-admin-item strong {
+  color: #e1e9e2;
+}
+
+html[data-theme="dark"] .page-heading p,
+html[data-theme="dark"] .panel-heading p,
+html[data-theme="dark"] .conversation-list-head p,
+html[data-theme="dark"] .stat-copy > span,
+html[data-theme="dark"] .stat-copy small,
+html[data-theme="dark"] .data-table td,
+html[data-theme="dark"] .toolbar-copy small,
+html[data-theme="dark"] .empty-state,
+html[data-theme="dark"] .thread-empty,
+html[data-theme="dark"] .field-help,
+html[data-theme="dark"] .service-main small,
+html[data-theme="dark"] .faq-item p,
+html[data-theme="dark"] .platform-panel-heading p,
+html[data-theme="dark"] .platform-title-row p,
+html[data-theme="dark"] .platform-admin-user small,
+html[data-theme="dark"] .platform-business-summary small,
+html[data-theme="dark"] .platform-form-note,
+html[data-theme="dark"] .platform-billing-note {
+  color: #a4afa7;
+}
+
+html[data-theme="dark"] .side-link { color: #a6b0a8; }
+html[data-theme="dark"] .side-link:hover,
+html[data-theme="dark"] .icon-button:hover { background: #29342d; color: #c1d9c5; }
+html[data-theme="dark"] .side-link-active { background: #2a3c30; color: #b6d2bb; }
+html[data-theme="dark"] .help-card,
+html[data-theme="dark"] .filter-panel,
+html[data-theme="dark"] .platform-add-business,
+html[data-theme="dark"] .platform-admin-create,
+html[data-theme="dark"] .platform-business-row.is-dirty {
+  background: #202a23;
+  border-color: var(--line);
+}
+
+html[data-theme="dark"] .help-card strong,
+html[data-theme="dark"] .platform-admin-user > span,
+html[data-theme="dark"] .platform-admin-item small { color: #d3ddd4; }
+html[data-theme="dark"] .help-card p,
+html[data-theme="dark"] .sidebar-foot,
+html[data-theme="dark"] .sidebar-bottom { color: #9eaaa1; }
+html[data-theme="dark"] .topbar-divider { background: #354139; }
+html[data-theme="dark"] .notification-dot { border-color: var(--paper); }
+html[data-theme="dark"] .avatar { background: #493d34; color: #ead2bc; }
+
+html[data-theme="dark"] .button-secondary,
+html[data-theme="dark"] .button-light,
+html[data-theme="dark"] .view-toggle,
+html[data-theme="dark"] .view-toggle button,
+html[data-theme="dark"] .table-search,
+html[data-theme="dark"] .chat-quick-actions button,
+html[data-theme="dark"] .chat-quick-actions a,
+html[data-theme="dark"] .management-token button,
+html[data-theme="dark"] .platform-chip,
+html[data-theme="dark"] .platform-quick-dates button {
+  background: #252f28;
+  border-color: #3a473e;
+  color: #d1dcd3;
+}
+
+html[data-theme="dark"] .button-secondary:hover:not(:disabled),
+html[data-theme="dark"] .platform-chip:hover,
+html[data-theme="dark"] .platform-quick-dates button:hover {
+  background: #303d34;
+}
+
+html[data-theme="dark"] .button-primary { background: var(--green); color: #101711; }
+html[data-theme="dark"] .button-primary:hover:not(:disabled) { background: #83aa8d; }
+html[data-theme="dark"] .button-light { color: #d6e5d8; }
+html[data-theme="dark"] .view-toggle button.view-toggle-active { background: #344238; color: #d6e5d8; }
+
+html[data-theme="dark"] .data-table th { background: #222b25; color: #aab5ac; }
+html[data-theme="dark"] .data-table td,
+html[data-theme="dark"] .platform-admin-item,
+html[data-theme="dark"] .platform-business-list,
+html[data-theme="dark"] .settings-tabs,
+html[data-theme="dark"] .service-row,
+html[data-theme="dark"] .faq-item,
+html[data-theme="dark"] .faq-form,
+html[data-theme="dark"] .form-actions,
+html[data-theme="dark"] .chat-bottom {
+  border-color: #303b33;
+}
+
+html[data-theme="dark"] .filters input,
+html[data-theme="dark"] .filters select,
+html[data-theme="dark"] .settings-form input,
+html[data-theme="dark"] .settings-form textarea,
+html[data-theme="dark"] .settings-form select,
+html[data-theme="dark"] .faq-form input,
+html[data-theme="dark"] .faq-form textarea,
+html[data-theme="dark"] .booking-form input,
+html[data-theme="dark"] .booking-form select,
+html[data-theme="dark"] .auth-form input,
+html[data-theme="dark"] .platform-search input,
+html[data-theme="dark"] .platform-business-controls input,
+html[data-theme="dark"] .platform-business-controls select,
+html[data-theme="dark"] .platform-admin-login-card input,
+html[data-theme="dark"] .platform-admin-create input,
+html[data-theme="dark"] .platform-form-grid input {
+  background: #202923;
+  border-color: #3a473e;
+  color: #e1e9e2;
+}
+
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder { color: #87948a; }
+html[data-theme="dark"] .settings-tab { color: #a4afa7; }
+html[data-theme="dark"] .settings-tab.active { border-bottom-color: #8db598; color: #c0dcc5; }
+html[data-theme="dark"] .assistant-language-fieldset,
+html[data-theme="dark"] .assistant-channel-fieldset { border-color: #3a473e; }
+html[data-theme="dark"] .assistant-language-fieldset legend,
+html[data-theme="dark"] .assistant-channel-fieldset legend,
+html[data-theme="dark"] .assistant-language-option,
+html[data-theme="dark"] .assistant-channel-option strong { color: #d4dfd6; }
+html[data-theme="dark"] .assistant-channel-option small { color: #a4afa7; }
+
+html[data-theme="dark"] .conversation-item { border-color: #303b33; }
+html[data-theme="dark"] .conversation-item:hover,
+html[data-theme="dark"] .conversation-item-active { background: #253129; }
+html[data-theme="dark"] .conversation-filter-bar { border-color: #303b33; }
+html[data-theme="dark"] .conversation-filter-bar input,
+html[data-theme="dark"] .conversation-filter-bar select { background: #202923; border-color: #3a473e; color: #e1e9e2; }
+html[data-theme="dark"] .conversation-item-top strong,
+html[data-theme="dark"] .thread-person strong { color: #dce5dd; }
+html[data-theme="dark"] .conversation-preview,
+html[data-theme="dark"] .conversation-customer-phone,
+html[data-theme="dark"] .conversation-item-top small,
+html[data-theme="dark"] .thread-person small { color: #a4afa7; }
+html[data-theme="dark"] .conversation-channel { background: #2a3540; color: #c1d0e0; }
+html[data-theme="dark"] .channel-label-whatsapp { background: #293d2d; color: #b7d9bd; }
+html[data-theme="dark"] .thread-header,
+html[data-theme="dark"] .reply-form { border-color: #303b33; }
+html[data-theme="dark"] .thread-messages,
+html[data-theme="dark"] .chat-feed { background: #171e19; }
+html[data-theme="dark"] .message-bubble,
+html[data-theme="dark"] .message-assistant .message-bubble,
+html[data-theme="dark"] .message-owner .message-bubble,
+html[data-theme="dark"] .chat-message p,
+html[data-theme="dark"] .chat-typing {
+  background: #242e27;
+  border-color: #37443a;
+  color: #d9e3da;
+}
+html[data-theme="dark"] .message-customer .message-bubble,
+html[data-theme="dark"] .chat-message-customer p { background: #314537; }
+html[data-theme="dark"] .reply-form textarea,
+html[data-theme="dark"] .chat-compose { background: #202923; border-color: #3a473e; color: #e1e9e2; }
+html[data-theme="dark"] .chat-compose input { color: #e1e9e2; }
+html[data-theme="dark"] .chat-welcome strong,
+html[data-theme="dark"] .booking-confirmation h3 { color: #dce5dd; }
+html[data-theme="dark"] .chat-welcome p,
+html[data-theme="dark"] .booking-confirmation p,
+html[data-theme="dark"] .availability-note { color: #a4afa7; }
+html[data-theme="dark"] .chat-welcome-icon,
+html[data-theme="dark"] .management-token { background: #2a392e; border-color: #405344; }
+html[data-theme="dark"] .chat-success { background: #263a2b; color: #b5d7bb; }
+html[data-theme="dark"] .booking-divider { border-color: #364139; }
+
+html[data-theme="dark"] .auth-page,
+html[data-theme="dark"] .auth-form-side,
+html[data-theme="dark"] .demo-error { background: #141a16; }
+html[data-theme="dark"] .auth-story { background: #202d24; }
+html[data-theme="dark"] .brand,
+html[data-theme="dark"] .auth-form-wrap h2,
+html[data-theme="dark"] .demo-error-card h1 { color: #e2e9e3; }
+html[data-theme="dark"] .story-content h1 { color: #d9e5db; }
+html[data-theme="dark"] .story-lead,
+html[data-theme="dark"] .story-points small,
+html[data-theme="dark"] .story-footer,
+html[data-theme="dark"] .form-subtitle,
+html[data-theme="dark"] .auth-switch,
+html[data-theme="dark"] .demo-error-card p { color: #a4afa7; }
+html[data-theme="dark"] .story-points strong { color: #d3e0d4; }
+html[data-theme="dark"] .story-icon { background: #2b3a2f; }
+html[data-theme="dark"] .auth-form label { color: #c3cec5; }
+html[data-theme="dark"] .auth-field-help,
+html[data-theme="dark"] .google-signin-unavailable small,
+html[data-theme="dark"] .google-signup-help { color: #a4afa7; }
+html[data-theme="dark"] .auth-divider { color: #a4afa7; }
+html[data-theme="dark"] .auth-divider::before,
+html[data-theme="dark"] .auth-divider::after { background: #303b33; }
+html[data-theme="dark"] .button-google { background: #202923; border-color: #3a473e; color: #e1e9e2; }
+html[data-theme="dark"] .auth-demo-link { border-color: #303b33; }
+html[data-theme="dark"] .demo-error-card { background: var(--paper); border-color: var(--line); }
+
+html[data-theme="dark"] .platform-metric.is-active,
+html[data-theme="dark"] .platform-business-row.is-dirty { background: #26372b; }
+html[data-theme="dark"] .platform-business-icon,
+html[data-theme="dark"] .platform-admin-avatar { background: #2a392e; color: #b9d1bd; }
+html[data-theme="dark"] .platform-metric > div strong,
+html[data-theme="dark"] .platform-admin-item strong,
+html[data-theme="dark"] .platform-panel-heading h2,
+html[data-theme="dark"] .platform-business-summary strong { color: #e0e8e1; }
+html[data-theme="dark"] .platform-business-summary small,
+html[data-theme="dark"] .platform-admin-item small { color: #a8b3aa; }
+html[data-theme="dark"] .platform-notice { background: #263a2b; border-color: #3c5942; color: #c4e0c8; }
+
+html[data-theme="dark"] .clinic-site { background: #171c17; color: #dce4dc; }
+html[data-theme="dark"] .clinic-nav,
+html[data-theme="dark"] .clinic-footer { color: #dce4dc; }
+html[data-theme="dark"] .clinic-wordmark,
+html[data-theme="dark"] .clinic-hero h1,
+html[data-theme="dark"] .clinic-hours-heading h2,
+html[data-theme="dark"] .clinic-section-heading h2,
+html[data-theme="dark"] .clinic-about h2,
+html[data-theme="dark"] .clinic-service-card h3 { color: #e0e8e0; }
+html[data-theme="dark"] .clinic-nav nav a,
+html[data-theme="dark"] .clinic-hero-copy > p,
+html[data-theme="dark"] .clinic-section-heading p,
+html[data-theme="dark"] .clinic-about p,
+html[data-theme="dark"] .clinic-hours-heading p,
+html[data-theme="dark"] .clinic-hours-empty,
+html[data-theme="dark"] .clinic-service-card p,
+html[data-theme="dark"] .clinic-service-card > small,
+html[data-theme="dark"] .clinic-footer > span { color: #a5b0a6; }
+html[data-theme="dark"] .clinic-details { border-color: #303a31; }
+html[data-theme="dark"] .clinic-detail > span,
+html[data-theme="dark"] .clinic-service-icon { background: #29362b; color: #a6c1a8; }
+html[data-theme="dark"] .clinic-detail strong,
+html[data-theme="dark"] .clinic-detail small { color: #b9c5ba; }
+html[data-theme="dark"] .clinic-hours { background: #1c231d; }
+html[data-theme="dark"] .clinic-hours-list { background: #202820; border-color: #364137; }
+html[data-theme="dark"] .clinic-hours-list li { border-color: #343e35; color: #d4ded5; }
+html[data-theme="dark"] .clinic-hours-list li span { color: #aab6ab; }
+html[data-theme="dark"] .clinic-service-card,
+html[data-theme="dark"] .clinic-service-1,
+html[data-theme="dark"] .clinic-service-2,
+html[data-theme="dark"] .clinic-no-services { background: #222b23; }
+html[data-theme="dark"] .clinic-about { background: #202b21; }
+html[data-theme="dark"] .clinic-art-caption { background: rgba(31, 41, 32, .85); border-color: rgba(255,255,255,.12); }
+html[data-theme="dark"] .clinic-art-caption strong { color: #e0e8e0; }
+html[data-theme="dark"] .clinic-art-caption small { color: #b5c0b5; }
+
+html[data-theme="dark"] .tip-panel { background: #2b2820; border-color: #423c2f; }
+html[data-theme="dark"] .tip-panel h2 { color: #e4dcc8; }
+html[data-theme="dark"] .tip-panel p { color: #b7ad98; }
+html[data-theme="dark"] .status-confirmed,
+html[data-theme="dark"] .status-open,
+html[data-theme="dark"] .status-human,
+html[data-theme="dark"] .status-cancelled,
+html[data-theme="dark"] .status-closed { filter: brightness(.78) saturate(.9); }
+
+html[data-theme="dark"] .theme-toggle { color: #d2dfd4; }
+html[data-theme="dark"] .theme-toggle:hover { background: #304036; color: #fff0ba; }

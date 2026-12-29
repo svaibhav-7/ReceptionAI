@@ -2,7 +2,24 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, HttpUrl, field_validator
+
+
+AssistantTone = Literal["professional", "friendly", "warm", "concise"]
+SupportedLanguage = Literal[
+    "English",
+    "Hindi",
+    "Telugu",
+    "Tamil",
+    "Kannada",
+    "Malayalam",
+    "Bengali",
+    "Marathi",
+    "Gujarati",
+    "Punjabi",
+    "Urdu",
+    "Other",
+]
 
 
 class AppointmentListItem(BaseModel):
@@ -43,10 +60,22 @@ class CustomerDetailResponse(CustomerListItem):
 
 class ConversationListItem(BaseModel):
     id: int
+    customer_id: int
     customer_name: str
+    customer_email: str | None = None
+    customer_phone: str | None = None
+    channel: str = "web"
     status: str
+    is_archived: bool = False
+    archived_at: datetime | None = None
+    deleted_at: datetime | None = None
+    retention_until: datetime | None = None
+    summary: str | None = None
+    summary_updated_at: datetime | None = None
+    unread_count: int = 0
     created_at: datetime
-    latest_message: str | None
+    last_message_at: datetime | None = None
+    latest_message: str | None = None
 
 
 class ConversationMessageItem(BaseModel):
@@ -57,7 +86,15 @@ class ConversationMessageItem(BaseModel):
 
 
 class ConversationStatusUpdate(BaseModel):
-    status: Literal["open", "human", "closed"]
+    status: Literal["open", "human", "resolved", "closed"] | None = None
+    is_archived: bool | None = None
+    summary: str | None = Field(default=None, max_length=2000)
+
+
+class ConversationSummaryResponse(BaseModel):
+    conversation_id: int
+    summary: str
+    summary_updated_at: datetime
 
 
 class OwnerMessageRequest(BaseModel):
@@ -69,21 +106,63 @@ class BusinessSettingsResponse(BaseModel):
 
     id: int
     name: str
+    slug: str
+    logo_url: str | None
+    has_website: bool | None
+    website_url: str | None
+    customer_page_enabled: bool | None
     email: EmailStr | None
     phone: str | None
     address: str | None
     timezone: str
     opening_hours: dict[str, list[dict[str, str]]] | None
     appointment_policy: str | None
+    assistant_name: str | None
+    assistant_tone: AssistantTone
+    supported_languages: list[SupportedLanguage] | None
+    escalation_rules: str | None
+    website_chat_enabled: bool
+    whatsapp_enabled: bool
 
 
 class BusinessSettingsUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
+    logo_url: HttpUrl | None = None
+    has_website: bool | None = None
+    website_url: HttpUrl | None = None
+    customer_page_enabled: bool | None = None
     phone: str | None = Field(default=None, max_length=32)
     address: str | None = Field(default=None, max_length=500)
     timezone: str | None = Field(default=None, max_length=64)
     opening_hours: dict[str, list[dict[str, str]]] | None = None
     appointment_policy: str | None = None
+    assistant_name: str | None = Field(default=None, max_length=80)
+    assistant_tone: AssistantTone | None = None
+    supported_languages: list[SupportedLanguage] | None = Field(
+        default=None, min_length=1, max_length=12
+    )
+    escalation_rules: str | None = Field(default=None, max_length=2000)
+    website_chat_enabled: bool | None = None
+    whatsapp_enabled: bool | None = None
+
+    @field_validator("assistant_name")
+    @classmethod
+    def normalize_assistant_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Assistant name must not be blank.")
+        return value
+
+    @field_validator("supported_languages")
+    @classmethod
+    def validate_supported_languages(
+        cls, value: list[SupportedLanguage] | None
+    ) -> list[SupportedLanguage] | None:
+        if value is not None and len(set(value)) != len(value):
+            raise ValueError("Supported languages must not contain duplicates.")
+        return value
 
 
 class ServiceCreateRequest(BaseModel):

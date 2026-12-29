@@ -1,12 +1,14 @@
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Annotated
+import os
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query, status
-from sqlalchemy import func, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.security import get_current_user
 from app.database.connection import get_db
 from app.database.models import (
@@ -31,6 +33,7 @@ from app.schemas.admin import (
     ConversationListItem,
     ConversationMessageItem,
     ConversationStatusUpdate,
+    ConversationSummaryResponse,
     CustomerDetailResponse,
     CustomerListItem,
     DashboardOverview,
@@ -316,10 +319,115 @@ def get_customer(
     )
 
 
+def _unread_count_for_conversation(db: Session, conversation: Conversation) -> int:
+    last_read_id = conversation.last_read_message_id or 0
+    return (
+        db.scalar(
+            select(func.count(Message.id)).where(
+                Message.conversation_id == conversation.id,
+                Message.sender == "customer",
+                Message.id > last_read_id,
+            )
+        )
+        or 0
+    )
+
+
+def _conversation_to_list_item(
+    conversation: Conversation,
+    customer: Customer,
+    latest_message: Message | None,
+    unread_count: int,
+) -> ConversationListItem:
+    return ConversationListItem(
+        id=conversation.id,
+        customer_id=customer.id,
+        customer_name=customer.full_name,
+        customer_email=customer.email,
+        customer_phone=customer.phone,
+        channel=conversation.channel,
+        status=conversation.status,
+        is_archived=conversation.is_archived,
+        archived_at=conversation.archived_at,
+        deleted_at=conversation.deleted_at,
+        retention_until=conversation.retention_until,
+        summary=conversation.summary,
+        summary_updated_at=conversation.summary_updated_at,
+        unread_count=unread_count,
+        created_at=conversation.created_at,
+        last_message_at=latest_message.created_at if latest_message else conversation.created_at,
+        latest_message=latest_message.content if latest_message else None,
+    )
+
+
+def _build_conversation_summary(
+    customer: Customer,
+    conversation: Conversation,
+    messages: list[Message],
+) -> str:
+    if not messages:
+        return f"No messages yet with {customer.full_name} via {conversation.channel}."
+
+    transcript_lines = [
+        f"{'Customer' if msg.sender == 'customer' else ('Owner' if msg.sender == 'owner' else 'AI')}: {msg.content.strip()}"
+        for msg in messages[-20:]
+        if msg.content.strip()
+    ]
+    if (
+        settings.AI_MODE != "mock"
+        and settings.GEMINI_API_KEY
+        and transcript_lines
+    ):
+        try:
+            from google import genai
+
+            client = genai.Client(api_key=settings.GEMINI_API_KEY)
+            prompt = (
+                "Summarize this customer support conversation in 2-3 concise sentences "
+                "for a business owner CRM inbox. Include the customer's main request, "
+                "any booking/appointment details, and whether follow-up is needed.\n\n"
+                + "\n".join(transcript_lines)
+            )
+            result = client.models.generate_content(
+                model=settings.GEMINI_MODEL,
+                contents=prompt,
+            )
+            text = (result.text or "").strip()
+            if text:
+                return text[:2000]
+        except Exception:
+            pass
+
+    customer_msgs = [m.content.strip() for m in messages if m.sender == "customer" and m.content.strip()]
+    last_msg = messages[-1].content.strip()
+    first_request = customer_msgs[0] if customer_msgs else last_msg
+    if len(first_request) > 160:
+        first_request = first_request[:157] + "..."
+    if len(last_msg) > 140:
+        last_msg = last_msg[:137] + "..."
+    status_label = {
+        "open": "handled by AI",
+        "human": "awaiting human follow-up",
+        "resolved": "marked resolved",
+        "closed": "closed",
+    }.get(conversation.status, conversation.status)
+    return (
+        f"{customer.full_name} ({conversation.channel}) — {len(messages)} message(s), "
+        f"currently {status_label}. Initial inquiry: \"{first_request}\" Latest: \"{last_msg}\""
+    )[:2000]
+
+
 @router.get("/conversations", response_model=list[ConversationListItem])
 def get_conversations(
     user: CurrentUser,
     db: Session = Depends(get_db),
+    channel: Literal["all", "web", "whatsapp", "email"] = Query(default="all"),
+    status_filter: Literal["all", "open", "human", "resolved", "closed", "unread"] = Query(
+        default="all", alias="status"
+    ),
+    archived: bool = Query(default=False),
+    include_deleted: bool = Query(default=False),
+    search: str = Query(default="", max_length=120),
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[ConversationListItem]:
     latest_messages = (
@@ -330,27 +438,79 @@ def get_conversations(
         .group_by(Message.conversation_id)
         .subquery()
     )
-    rows = db.execute(
-        select(Conversation, Customer, Message)
+    unread_counts = (
+        select(
+            Message.conversation_id.label("conversation_id"),
+            func.sum(
+                case(
+                    (
+                        (Message.sender == "customer")
+                        & (Message.id > func.coalesce(Conversation.last_read_message_id, 0)),
+                        1,
+                    ),
+                    else_=0,
+                )
+            ).label("unread_count"),
+        )
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .group_by(Message.conversation_id)
+        .subquery()
+    )
+    query = (
+        select(
+            Conversation,
+            Customer,
+            Message,
+            func.coalesce(unread_counts.c.unread_count, 0).label("unread_count"),
+        )
         .join(Customer, Customer.id == Conversation.customer_id)
         .outerjoin(
             latest_messages,
             latest_messages.c.conversation_id == Conversation.id,
         )
         .outerjoin(Message, Message.id == latest_messages.c.message_id)
+        .outerjoin(unread_counts, unread_counts.c.conversation_id == Conversation.id)
         .where(Conversation.business_id == user.business_id)
-        .order_by(Conversation.created_at.desc())
-        .limit(limit)
+    )
+    if include_deleted:
+        query = query.where(Conversation.deleted_at.is_not(None))
+    else:
+        query = query.where(
+            Conversation.deleted_at.is_(None),
+            Conversation.is_archived.is_(archived),
+        )
+    if channel != "all":
+        query = query.where(Conversation.channel == channel)
+    if status_filter == "unread":
+        query = query.where(func.coalesce(unread_counts.c.unread_count, 0) > 0)
+    elif status_filter != "all":
+        query = query.where(Conversation.status == status_filter)
+    term = search.strip()
+    if term:
+        pattern = f"%{term}%"
+        query = query.where(
+            or_(
+                Customer.full_name.ilike(pattern),
+                Customer.phone.ilike(pattern),
+                Customer.email.ilike(pattern),
+                Conversation.external_contact_id.ilike(pattern),
+            )
+        )
+
+    rows = db.execute(
+        query.order_by(
+            func.coalesce(Message.created_at, Conversation.created_at).desc(),
+            Conversation.id.desc(),
+        ).limit(limit)
     ).all()
     return [
-        ConversationListItem(
-            id=conversation.id,
-            customer_name=customer.full_name,
-            status=conversation.status,
-            created_at=conversation.created_at,
-            latest_message=message.content if message else None,
+        _conversation_to_list_item(
+            conversation,
+            customer,
+            message,
+            int(unread_count or 0),
         )
-        for conversation, customer, message in rows
+        for conversation, customer, message, unread_count in rows
     ]
 
 
@@ -378,13 +538,19 @@ def get_conversation_messages(
     conversation_id: Annotated[int, Path(ge=1)],
     user: CurrentUser,
     db: Session = Depends(get_db),
+    mark_read: bool = Query(default=True),
 ) -> list[ConversationMessageItem]:
-    _owned_conversation(db, user.business_id, conversation_id)
+    conversation = _owned_conversation(db, user.business_id, conversation_id)
     messages = db.scalars(
         select(Message)
         .where(Message.conversation_id == conversation_id)
         .order_by(Message.id)
     ).all()
+    if mark_read and messages:
+        max_id = messages[-1].id
+        if conversation.last_read_message_id is None or max_id > conversation.last_read_message_id:
+            conversation.last_read_message_id = max_id
+            db.commit()
     return [
         ConversationMessageItem(
             id=message.id,
@@ -394,6 +560,29 @@ def get_conversation_messages(
         )
         for message in messages
     ]
+
+
+@router.post(
+    "/conversations/{conversation_id}/read",
+    response_model=ConversationListItem,
+)
+def mark_conversation_read(
+    conversation_id: Annotated[int, Path(ge=1)],
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> ConversationListItem:
+    conversation = _owned_conversation(db, user.business_id, conversation_id)
+    latest_message = db.scalar(
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    if latest_message is not None:
+        conversation.last_read_message_id = latest_message.id
+        db.commit()
+    customer = db.get(Customer, conversation.customer_id)
+    return _conversation_to_list_item(conversation, customer, latest_message, 0)
 
 
 @router.patch(
@@ -407,7 +596,20 @@ def update_conversation_status(
     db: Session = Depends(get_db),
 ) -> ConversationListItem:
     conversation = _owned_conversation(db, user.business_id, conversation_id)
-    conversation.status = request.status
+    updates = request.model_dump(exclude_unset=True)
+    if not updates:
+        raise HTTPException(status_code=422, detail="No conversation updates provided.")
+    if "status" in updates and updates["status"] is not None:
+        conversation.status = updates["status"]
+    if "is_archived" in updates and updates["is_archived"] is not None:
+        conversation.is_archived = updates["is_archived"]
+        conversation.archived_at = (
+            datetime.now(timezone.utc) if updates["is_archived"] else None
+        )
+    if "summary" in updates:
+        cleaned = updates["summary"].strip() if updates["summary"] else None
+        conversation.summary = cleaned
+        conversation.summary_updated_at = datetime.now(timezone.utc) if cleaned else None
     db.commit()
     customer = db.get(Customer, conversation.customer_id)
     latest_message = db.scalar(
@@ -416,13 +618,98 @@ def update_conversation_status(
         .order_by(Message.id.desc())
         .limit(1)
     )
-    return ConversationListItem(
-        id=conversation.id,
-        customer_name=customer.full_name,
-        status=conversation.status,
-        created_at=conversation.created_at,
-        latest_message=latest_message.content if latest_message else None,
+    unread_count = _unread_count_for_conversation(db, conversation)
+    return _conversation_to_list_item(conversation, customer, latest_message, unread_count)
+
+
+@router.post(
+    "/conversations/{conversation_id}/summary",
+    response_model=ConversationSummaryResponse,
+)
+def generate_conversation_summary(
+    conversation_id: Annotated[int, Path(ge=1)],
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> ConversationSummaryResponse:
+    conversation = _owned_conversation(db, user.business_id, conversation_id)
+    customer = db.get(Customer, conversation.customer_id)
+    messages = db.scalars(
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.id)
+    ).all()
+    summary_text = _build_conversation_summary(customer, conversation, messages)
+    now = datetime.now(timezone.utc)
+    conversation.summary = summary_text
+    conversation.summary_updated_at = now
+    db.commit()
+    return ConversationSummaryResponse(
+        conversation_id=conversation.id,
+        summary=summary_text,
+        summary_updated_at=now,
     )
+
+
+@router.delete(
+    "/conversations/{conversation_id}",
+    response_model=ConversationListItem | None,
+)
+def delete_conversation(
+    conversation_id: Annotated[int, Path(ge=1)],
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+    permanent: bool = Query(default=False),
+    retention_days: int = Query(default=30, ge=1, le=365),
+) -> ConversationListItem | None:
+    conversation = _owned_conversation(db, user.business_id, conversation_id)
+    if permanent:
+        if conversation.deleted_at is None:
+            raise HTTPException(
+                status_code=409,
+                detail="Move the conversation to trash before permanently deleting it.",
+            )
+        db.execute(delete(Message).where(Message.conversation_id == conversation.id))
+        db.delete(conversation)
+        db.commit()
+        return None
+
+    now = datetime.now(timezone.utc)
+    conversation.deleted_at = now
+    conversation.retention_until = now + timedelta(days=retention_days)
+    db.commit()
+    customer = db.get(Customer, conversation.customer_id)
+    latest_message = db.scalar(
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    unread_count = _unread_count_for_conversation(db, conversation)
+    return _conversation_to_list_item(conversation, customer, latest_message, unread_count)
+
+
+@router.post(
+    "/conversations/{conversation_id}/restore",
+    response_model=ConversationListItem,
+)
+def restore_conversation(
+    conversation_id: Annotated[int, Path(ge=1)],
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> ConversationListItem:
+    conversation = _owned_conversation(db, user.business_id, conversation_id)
+    conversation.deleted_at = None
+    conversation.retention_until = None
+    db.commit()
+    customer = db.get(Customer, conversation.customer_id)
+    latest_message = db.scalar(
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.id.desc())
+        .limit(1)
+    )
+    unread_count = _unread_count_for_conversation(db, conversation)
+    return _conversation_to_list_item(conversation, customer, latest_message, unread_count)
 
 
 @router.post(
@@ -437,6 +724,8 @@ def send_owner_message(
     db: Session = Depends(get_db),
 ) -> ConversationMessageItem:
     conversation = _owned_conversation(db, user.business_id, conversation_id)
+    if conversation.deleted_at is not None:
+        raise HTTPException(status_code=409, detail="Restore this conversation before replying.")
     if conversation.status == "closed":
         raise HTTPException(status_code=409, detail="Conversation is closed.")
     content = request.content.strip()
@@ -449,9 +738,10 @@ def send_owner_message(
     )
     conversation.status = "human"
     db.add(message)
+    db.flush()
+    conversation.last_read_message_id = message.id
     delivery = None
     if conversation.channel == "whatsapp" and conversation.external_contact_id:
-        db.flush()
         delivery = queue_whatsapp_message(
             db,
             message,
@@ -525,6 +815,17 @@ def update_business_settings(
     if updates.get("name") is None:
         if "name" in updates:
             raise HTTPException(status_code=422, detail="Business name cannot be empty.")
+    for field in (
+        "assistant_tone",
+        "supported_languages",
+        "website_chat_enabled",
+        "whatsapp_enabled",
+    ):
+        if field in updates and updates[field] is None:
+            raise HTTPException(
+                status_code=422,
+                detail=f"{field.replace('_', ' ').capitalize()} cannot be blank.",
+            )
     if "timezone" in updates:
         if updates["timezone"] is None:
             raise HTTPException(status_code=422, detail="Timezone cannot be empty.")
@@ -534,12 +835,30 @@ def update_business_settings(
             raise HTTPException(status_code=422, detail="Unknown timezone.") from error
     if "opening_hours" in updates:
         _validate_opening_hours(updates["opening_hours"])
+    if "has_website" in updates:
+        if updates["has_website"] is True and not updates.get("website_url"):
+            raise HTTPException(
+                status_code=422,
+                detail="A website URL is required when the business has a website.",
+            )
+        if updates["has_website"] is False and not isinstance(
+            updates.get("customer_page_enabled"),
+            bool,
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail="Choose whether to publish the hosted customer page.",
+            )
+    if "website_url" in updates and updates["website_url"] is not None:
+        updates["website_url"] = str(updates["website_url"])
     business = _business_for_owner(db, user)
     for field, value in updates.items():
         if isinstance(value, str):
             value = value.strip()
             if not value and field == "name":
                 raise HTTPException(status_code=422, detail="Business name cannot be blank.")
+        if field == "logo_url" and value is not None:
+            value = str(value)
         setattr(business, field, value)
     db.commit()
     db.refresh(business)

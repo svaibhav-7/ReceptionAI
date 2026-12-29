@@ -36,6 +36,11 @@ export function AuthProvider({ children }) {
       localStorage.setItem('receptionai_token', data.access_token)
       setUser(data.user)
     },
+    async authenticateWithGoogle(values) {
+      const { data } = await api.post('/auth/google', values)
+      localStorage.setItem('receptionai_token', data.access_token)
+      setUser(data.user)
+    },
     logout() {
       localStorage.removeItem('receptionai_token')
       setUser(null)

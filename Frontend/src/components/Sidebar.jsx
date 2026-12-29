@@ -1,6 +1,7 @@
 import {
   CalendarDays,
   ChartNoAxesCombined,
+  CreditCard,
   MessageCircle,
   Settings,
   UsersRound,
@@ -13,6 +14,7 @@ const links = [
   { to: '/app/appointments', label: 'Appointments', icon: CalendarDays },
   { to: '/app/customers', label: 'Customers', icon: UsersRound },
   { to: '/app/conversations', label: 'Conversations', icon: MessageCircle },
+  { to: '/app/subscription', label: 'Subscription', icon: CreditCard },
   { to: '/app/settings', label: 'Business & AI', icon: Settings },
 ]
 

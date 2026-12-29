@@ -27,6 +27,10 @@ from app.services.booking_engine import (
     list_owned_appointments,
     reschedule_appointment,
 )
+from app.services.subscription_service import (
+    refresh_subscription_status,
+    subscription_features_allowed,
+)
 
 
 router = APIRouter(prefix="/appointments", tags=["appointments"])
@@ -48,6 +52,9 @@ def check_availability(
 ) -> AppointmentAvailabilityResponse:
     business = db.get(Business, business_id)
     if business is None:
+        raise HTTPException(status_code=404, detail="Business not found.")
+    refresh_subscription_status(db, business)
+    if business.account_status != "active" or not subscription_features_allowed(business):
         raise HTTPException(status_code=404, detail="Business not found.")
     try:
         availability = get_available_slots(
@@ -86,6 +93,15 @@ def create_appointment(
     response: Response,
     db: Session = Depends(get_db),
 ) -> AppointmentCreatedResponse:
+    business = db.get(Business, request.business_id)
+    if business is None:
+        raise HTTPException(status_code=404, detail="Business not found.")
+    refresh_subscription_status(db, business)
+    if (
+        business.account_status != "active"
+        or not subscription_features_allowed(business)
+    ):
+        raise HTTPException(status_code=404, detail="Business not found.")
     try:
         appointment, management_token = book_appointment(
             db,

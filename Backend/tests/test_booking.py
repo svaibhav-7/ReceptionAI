@@ -23,6 +23,7 @@ def test_duplicate_confirmed_slot_is_rejected(db):
     with Session(db) as setup:
         business = models.Business(
             name="Test Clinic",
+            slug="test-clinic-1",
             timezone="UTC",
             opening_hours={
                 "monday": [{"open": "09:00", "close": "12:00"}],

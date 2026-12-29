@@ -3,6 +3,7 @@ import signal
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from app.services.notification_service import run_reminder_scan
+from app.services.subscription_service import run_subscription_expiration_scan
 from app.services.whatsapp_service import process_due_whatsapp_deliveries
 
 
@@ -28,6 +29,15 @@ def main() -> None:
         trigger="interval",
         seconds=30,
         id="whatsapp-outbound-retry",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+    )
+    scheduler.add_job(
+        run_subscription_expiration_scan,
+        trigger="interval",
+        minutes=5,
+        id="subscription-expiration-scan",
         replace_existing=True,
         coalesce=True,
         max_instances=1,

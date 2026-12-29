@@ -27,6 +27,10 @@ from app.services.whatsapp_service import (
     queue_whatsapp_message,
     update_whatsapp_delivery_status,
 )
+from app.services.subscription_service import (
+    refresh_subscription_status,
+    subscription_features_allowed,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -149,6 +153,17 @@ def _process_incoming_message(
         logger.warning(
             "Ignoring WhatsApp message for an unconfigured phone number",
             extra={"phone_number_id": phone_number_id},
+        )
+        return
+    refresh_subscription_status(db, business)
+    if (
+        business.account_status != "active"
+        or not subscription_features_allowed(business)
+        or not business.whatsapp_enabled
+    ):
+        logger.info(
+            "Ignoring WhatsApp message for an unavailable business channel",
+            extra={"business_id": business.id},
         )
         return
 

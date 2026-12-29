@@ -37,6 +37,8 @@ export default function ChatWidget({ businessId, business: suppliedBusiness }) {
   const [bookingResult, setBookingResult] = useState(null)
   const [today, setToday] = useState(() => new Date().toISOString().slice(0, 10))
   const feedRef = useRef(null)
+  const assistantName = business?.assistant_name?.trim()
+    || `${business?.name || 'ReceptionAI'} Assistant`
 
   useEffect(() => {
     let active = true
@@ -235,7 +237,7 @@ export default function ChatWidget({ businessId, business: suppliedBusiness }) {
             {bookingOpen ? (
               <button className="chat-header-back" onClick={() => setBookingOpen(false)} aria-label="Back to chat"><ChevronLeft size={19} /></button>
             ) : <span className="chat-brand-icon"><Sparkles size={17} /></span>}
-            <div className="chat-header-copy"><strong>{bookingOpen ? 'Book an appointment' : business?.name || 'ReceptionAI assistant'}</strong><small>{bookingOpen ? 'Choose a service and a time' : conversationStatus === 'human' ? 'A member of the team will reply' : 'Usually replies right away'}</small></div>
+            <div className="chat-header-copy"><strong>{bookingOpen ? 'Book an appointment' : assistantName}</strong><small>{bookingOpen ? 'Choose a service and a time' : conversationStatus === 'human' ? 'A member of the team will reply' : 'Usually replies right away'}</small></div>
             <button className="chat-close" onClick={() => setOpen(false)} aria-label="Close chat"><X size={18} /></button>
           </header>
 
@@ -275,7 +277,7 @@ export default function ChatWidget({ businessId, business: suppliedBusiness }) {
               <>
                 <div className="chat-welcome">
                   <span className="chat-welcome-icon"><Sparkles size={18} /></span>
-                  <strong>Hi there! How can I help?</strong>
+                  <strong>Hi there, I’m {assistantName}. How can I help?</strong>
                   <p>Ask me a question, or book a time that works for you.</p>
                   <button onClick={openBooking} disabled={!services.length}><CalendarDays size={14} />Book an appointment</button>
                   {!services.length && <small>Online booking is not set up yet.</small>}

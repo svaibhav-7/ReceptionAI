@@ -14,6 +14,7 @@ from app.database.models import (
     Message,
     WhatsAppOutboundMessage,
 )
+from app.services.subscription_service import subscription_features_allowed
 
 
 logger = logging.getLogger(__name__)
@@ -236,6 +237,20 @@ def process_whatsapp_delivery(
         )
         return
     delivery, message, conversation, business = delivery_data
+    if (
+        business.account_status != "active"
+        or not business.whatsapp_enabled
+        or not subscription_features_allowed(business, now=current_time)
+    ):
+        db.rollback()
+        with db.begin():
+            current_delivery = db.get(WhatsAppOutboundMessage, delivery_id)
+            if current_delivery is not None and current_delivery.status == "sending":
+                current_delivery.status = "cancelled"
+                current_delivery.last_error = (
+                    "Business account, subscription, or WhatsApp channel is unavailable."
+                )
+        return
     recipient = delivery.recipient
     content = message.content
     phone_number_id = business.whatsapp_phone_number_id

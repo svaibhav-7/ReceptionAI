@@ -15,6 +15,9 @@ from app.routers.appointments import router as appointments_router
 from app.routers.auth import router as auth_router
 from app.routers.chatbot import router as chatbot_router
 from app.routers.public import router as public_router
+from app.routers.platform_admin import router as platform_admin_router
+from app.routers.platform_db import router as platform_db_router
+from app.routers.subscription import router as subscription_router
 from app.routers.whatsapp import router as whatsapp_router
 from app.routers.whatsapp_admin import router as whatsapp_admin_router
 from app.services.notification_service import run_reminder_scan
@@ -66,7 +69,7 @@ async def production_middleware(request: Request, call_next):
         now = time.monotonic()
         client = request.client.host if request.client else "unknown"
         key = (client, request.url.path)
-        if settings.REDIS_URL:
+        if settings.RATE_LIMIT_BACKEND == "redis":
             try:
                 import redis
 
@@ -132,6 +135,9 @@ app.include_router(admin_router)
 app.include_router(appointments_router)
 app.include_router(chatbot_router)
 app.include_router(public_router)
+app.include_router(subscription_router)
+app.include_router(platform_admin_router)
+app.include_router(platform_db_router)
 app.include_router(whatsapp_router)
 app.include_router(whatsapp_admin_router)
 

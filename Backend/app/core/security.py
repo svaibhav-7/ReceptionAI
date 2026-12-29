@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.database.connection import get_db
-from app.database.models import User
+from app.database.models import Business, User
+from app.services.subscription_service import refresh_subscription_status
 
 
 ALGORITHM = "HS256"
@@ -51,6 +52,8 @@ def get_current_user(
     )
     try:
         payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+        if payload.get("token_type") == "platform_admin":
+            raise unauthorized
         subject = payload.get("sub")
         if not isinstance(subject, str):
             raise unauthorized
@@ -61,4 +64,13 @@ def get_current_user(
     user = db.get(User, user_id)
     if user is None:
         raise unauthorized
+    business = db.get(Business, user.business_id)
+    if business is None:
+        raise unauthorized
+    refresh_subscription_status(db, business)
+    if business.account_status != "active":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This business account is suspended.",
+        )
     return user

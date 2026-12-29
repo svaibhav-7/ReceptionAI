@@ -8,6 +8,11 @@ def initialize_database() -> None:
     inspector = inspect(engine)
     required_existing_columns = {
         "businesses": {
+            "slug",
+            "logo_url",
+            "has_website",
+            "website_url",
+            "customer_page_enabled",
             "address",
             "timezone",
             "opening_hours",
@@ -20,6 +25,13 @@ def initialize_database() -> None:
             "public_token_hash",
             "channel",
             "external_contact_id",
+            "is_archived",
+            "archived_at",
+            "deleted_at",
+            "retention_until",
+            "summary",
+            "summary_updated_at",
+            "last_read_message_id",
         },
         "messages": {"external_message_id"},
     }

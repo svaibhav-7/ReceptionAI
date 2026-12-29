@@ -16,6 +16,7 @@ from app.services.whatsapp_service import (
     process_whatsapp_delivery,
     queue_whatsapp_message,
 )
+from app.services.subscription_service import subscription_features_allowed
 
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,13 @@ def process_due_reminders(
 
             customer = appointment.customer
             business = appointment.business
+            if (
+                business.account_status != "active"
+                or not business.whatsapp_enabled
+                or not subscription_features_allowed(business, now=scan_time)
+            ):
+                reminder.status = "skipped"
+                continue
             template_name = (
                 settings.WHATSAPP_REMINDER_TEMPLATE_24H
                 if reminder.reminder_type == "24h"

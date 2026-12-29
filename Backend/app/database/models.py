@@ -26,15 +26,48 @@ from app.database.connection import Base
 
 class Business(Base):
     __tablename__ = "businesses"
+    __table_args__ = (
+        Index("uq_businesses_slug", "slug", unique=True),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(255), nullable=False)
+    slug: Mapped[str] = mapped_column(String(160), nullable=False)
+    logo_url: Mapped[str | None] = mapped_column(String(2048))
+    has_website: Mapped[bool | None] = mapped_column(Boolean, default=None, nullable=True)
+    website_url: Mapped[str | None] = mapped_column(String(2048))
+    customer_page_enabled: Mapped[bool | None] = mapped_column(Boolean, default=None, nullable=True)
     email: Mapped[str | None] = mapped_column(String(320), unique=True)
     phone: Mapped[str | None] = mapped_column(String(32))
     address: Mapped[str | None] = mapped_column(String(500))
+    account_status: Mapped[str] = mapped_column(
+        String(24), default="active", nullable=False
+    )
+    subscription_plan: Mapped[str | None] = mapped_column(String(64))
+    subscription_interval: Mapped[str | None] = mapped_column(String(16))
+    subscription_status: Mapped[str] = mapped_column(
+        String(24), default="trial", nullable=False
+    )
+    subscription_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     timezone: Mapped[str] = mapped_column(String(64), default="UTC", nullable=False)
     opening_hours: Mapped[dict[str, list[dict[str, str]]] | None] = mapped_column(JSON)
     appointment_policy: Mapped[str | None] = mapped_column(Text)
+    assistant_name: Mapped[str | None] = mapped_column(String(80))
+    assistant_tone: Mapped[str] = mapped_column(
+        String(24), default="professional", nullable=False
+    )
+    supported_languages: Mapped[list[str] | None] = mapped_column(
+        JSON, default=lambda: ["English"]
+    )
+    escalation_rules: Mapped[str | None] = mapped_column(Text)
+    website_chat_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    whatsapp_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
     whatsapp_phone_number_id: Mapped[str | None] = mapped_column(
         String(64),
         unique=True,
@@ -50,6 +83,24 @@ class Business(Base):
     closures: Mapped[list[BusinessClosure]] = relationship(back_populates="business")
 
 
+class PlatformAdmin(Base):
+    __tablename__ = "platform_admins"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    is_super_admin: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False
+    )
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -61,6 +112,7 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     full_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    google_sub: Mapped[str | None] = mapped_column(String(255), unique=True)
 
     business: Mapped[Business] = relationship(back_populates="users")
 
@@ -174,6 +226,13 @@ class Conversation(Base):
     public_token_hash: Mapped[str | None] = mapped_column(String(64), unique=True)
     channel: Mapped[str] = mapped_column(String(32), default="web", nullable=False)
     external_contact_id: Mapped[str | None] = mapped_column(String(64))
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    retention_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[str | None] = mapped_column(Text)
+    summary_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_read_message_id: Mapped[int | None] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -315,3 +374,32 @@ class AppointmentReminder(Base):
     )
 
     appointment: Mapped[Appointment] = relationship(back_populates="reminders")
+
+
+class PaymentTransaction(Base):
+    __tablename__ = "payment_transactions"
+    __table_args__ = (
+        Index("ix_payment_transactions_business_created", "business_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    plan: Mapped[str] = mapped_column(String(32), nullable=False)
+    interval: Mapped[str] = mapped_column(String(16), nullable=False)
+    amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
+    gateway: Mapped[str] = mapped_column(String(24), default="sandbox", nullable=False)
+    order_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    payment_id: Mapped[str | None] = mapped_column(String(128))
+    signature: Mapped[str | None] = mapped_column(String(256))
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    failure_reason: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

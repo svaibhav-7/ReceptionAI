@@ -16,9 +16,36 @@ from app.schemas.chatbot import (
 )
 from app.services.ai_engine import generate_receptionist_reply
 from app.services.booking_engine import hash_management_token
+from app.services.subscription_service import (
+    refresh_subscription_status,
+    subscription_features_allowed,
+)
 
 
 router = APIRouter(prefix="/chatbot", tags=["chatbot"])
+
+
+def _ensure_public_channel_enabled(
+    db: Session,
+    conversation: Conversation,
+) -> Business:
+    business = db.get(Business, conversation.business_id)
+    if business is None:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    refresh_subscription_status(db, business)
+    if (
+        business.account_status != "active"
+        or not subscription_features_allowed(business)
+    ):
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    channel_enabled = (
+        business.whatsapp_enabled
+        if conversation.channel == "whatsapp"
+        else business.website_chat_enabled
+    )
+    if not channel_enabled:
+        raise HTTPException(status_code=404, detail="Conversation not found.")
+    return business
 
 
 @router.post(
@@ -33,6 +60,13 @@ def send_message(
 ) -> ChatbotMessageResponse:
     business = db.get(Business, business_id)
     if business is None:
+        raise HTTPException(status_code=404, detail="Business not found.")
+    refresh_subscription_status(db, business)
+    if (
+        business.account_status != "active"
+        or not subscription_features_allowed(business)
+        or not business.website_chat_enabled
+    ):
         raise HTTPException(status_code=404, detail="Business not found.")
 
     conversation_token: str | None = None
@@ -137,6 +171,7 @@ def request_human_handoff(
     )
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
+    business = _ensure_public_channel_enabled(db, conversation)
     if conversation.status == "closed":
         raise HTTPException(status_code=409, detail="This conversation is closed.")
 
@@ -153,7 +188,7 @@ def request_human_handoff(
     return HumanHandoffResponse(
         conversation_id=conversation.id,
         status=conversation.status,
-        support_phone=conversation.business.phone,
+        support_phone=business.phone,
     )
 
 
@@ -179,6 +214,7 @@ def get_public_conversation_messages(
     )
     if conversation is None:
         raise HTTPException(status_code=404, detail="Conversation not found.")
+    _ensure_public_channel_enabled(db, conversation)
     messages = db.scalars(
         select(Message)
         .where(

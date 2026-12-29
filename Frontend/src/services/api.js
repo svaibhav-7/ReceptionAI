@@ -6,7 +6,10 @@ const api = axios.create({
 })
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('receptionai_token')
+  const isPlatformAdminRequest = config.url?.startsWith('/platform-admin')
+  const token = localStorage.getItem(
+    isPlatformAdminRequest ? 'receptionai_platform_admin_token' : 'receptionai_token',
+  )
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }

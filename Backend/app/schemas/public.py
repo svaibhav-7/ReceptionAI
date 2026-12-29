@@ -8,11 +8,16 @@ class PublicBusinessResponse(BaseModel):
 
     id: int
     name: str
+    slug: str
+    logo_url: str | None
+    assistant_name: str | None
+    website_chat_enabled: bool
+    has_website: bool | None
+    website_url: str | None
     phone: str | None
     address: str | None
     timezone: str
     opening_hours: dict[str, list[dict[str, str]]] | None
-    appointment_policy: str | None
 
 
 class PublicBusinessDetailsResponse(PublicBusinessResponse):
