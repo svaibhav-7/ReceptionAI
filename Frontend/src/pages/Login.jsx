@@ -88,6 +88,7 @@ function GoogleSignInButton({ mode, onCredential, onError, disabled }) {
           </svg>
           <span>Continue with Google</span>
         </button>
+        <small>Google sign-in is not configured for this deployment.</small>
       </div>
     )
   }
@@ -113,6 +114,7 @@ export default function Login() {
     business_name: '',
     business_phone: '',
     business_email: '',
+    website_url: '',
   })
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -137,6 +139,7 @@ export default function Login() {
           business_name: form.business_name,
           business_phone: form.business_phone || null,
           business_email: form.business_email || null,
+          website_url: form.website_url || null,
         })
       } else {
         await login(form.email, form.password)
@@ -165,6 +168,7 @@ export default function Login() {
         business_name: form.business_name || undefined,
         business_email: form.business_email || undefined,
         business_phone: form.business_phone || undefined,
+        website_url: form.website_url || undefined,
       })
       navigate('/app', { replace: true })
     } catch (requestError) {
@@ -219,6 +223,11 @@ export default function Login() {
                   Preferred business email <span className="optional-label">optional</span>
                   <input name="business_email" type="email" value={form.business_email} onChange={update} autoComplete="work email" />
                   <small className="auth-field-help">Used for business contact; defaults to your sign-in email.</small>
+                </label>
+                <label>
+                  Business website link <span className="optional-label">optional</span>
+                  <input name="website_url" type="url" value={form.website_url} onChange={update} autoComplete="url" placeholder="https://example.com" />
+                  <small className="auth-field-help">If you don’t provide one, you can choose a ReceptionAI hosted page in Business &amp; AI settings.</small>
                 </label>
               </>
             )}

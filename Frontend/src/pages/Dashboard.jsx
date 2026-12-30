@@ -37,6 +37,7 @@ function dateAt(value, timezone) {
 
 export default function Dashboard() {
   const [overview, setOverview] = useState(null)
+  const [websiteSettings, setWebsiteSettings] = useState(null)
   const [week, setWeek] = useState([])
   const [timezone, setTimezone] = useState('UTC')
   const [loading, setLoading] = useState(true)
@@ -56,6 +57,7 @@ export default function Dashboard() {
           params: { start_date: start, end_date: end, limit: 500 },
         })
         setOverview(summary.data)
+        setWebsiteSettings(settings.data)
         setTimezone(zone)
         setWeek(appointments.filter((item) => item.status === 'confirmed'))
       } catch (requestError) {
@@ -74,6 +76,15 @@ export default function Dashboard() {
     return { date, label, count }
   })
   const maxCount = Math.max(1, ...days.map((day) => day.count))
+  const websiteUrl = websiteSettings?.has_website && websiteSettings.website_url
+    ? websiteSettings.website_url
+    : websiteSettings?.has_website === false && websiteSettings.customer_page_enabled
+      ? `/b/${websiteSettings.slug}`
+      : null
+
+  function openWebsitePrompt() {
+    window.alert('Please opt for website services in Business & AI settings before opening your business website.')
+  }
 
   if (loading) return <div className="page-loading">Preparing your overview…</div>
   if (error) return <div className="page-alert" role="alert">{error}</div>
@@ -86,7 +97,18 @@ export default function Dashboard() {
           <h2>A little more room to focus.</h2>
           <p>Your receptionist is keeping an eye on the details. Here’s the latest.</p>
         </div>
-        <Link className="button button-light" to="/app/appointments">View appointments <ArrowRight size={16} /></Link>
+        <div className="welcome-actions">
+          {websiteUrl ? (
+            <a className="button button-light" href={websiteUrl} target="_blank" rel="noopener noreferrer">
+              Open business website <ArrowRight size={16} />
+            </a>
+          ) : (
+            <button className="button button-light" type="button" onClick={openWebsitePrompt}>
+              Open business website <ArrowRight size={16} />
+            </button>
+          )}
+          <Link className="button button-light" to="/app/appointments">View appointments <ArrowRight size={16} /></Link>
+        </div>
         <div className="welcome-orbit orbit-one" />
         <div className="welcome-orbit orbit-two" />
       </section>

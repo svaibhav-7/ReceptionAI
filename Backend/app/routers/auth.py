@@ -60,7 +60,8 @@ def register_owner(
                 slug=_business_slug(request.business_name),
                 email=request.business_email or request.email,
                 phone=request.business_phone,
-                has_website=None,
+                has_website=True if request.website_url else None,
+                website_url=str(request.website_url) if request.website_url else None,
                 customer_page_enabled=None,
             )
             db.add(business)
@@ -152,7 +153,8 @@ def authenticate_with_google(
                 slug=_business_slug(business_name),
                 email=business_email,
                 phone=request.business_phone,
-                has_website=None,
+                has_website=True if request.website_url else None,
+                website_url=str(request.website_url) if request.website_url else None,
                 customer_page_enabled=None,
             )
             db.add(business)

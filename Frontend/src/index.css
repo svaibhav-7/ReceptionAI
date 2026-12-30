@@ -75,6 +75,7 @@ a { color: inherit; text-decoration: none; }
 .button-light { background: #fff; color: #4e725d; }
 .button-small { min-height: 32px; padding: 0 11px; }
 .welcome-banner { align-items: center; background: #517a65; border-radius: 15px; color: #fff; display: flex; justify-content: space-between; min-height: 159px; overflow: hidden; padding: 27px 32px; position: relative; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 10px; position: relative; z-index: 1; }
 .welcome-banner > div:first-child, .welcome-banner .button { position: relative; z-index: 1; }
 .welcome-kicker { align-items: center; color: #d8e6dc; display: flex; font-size: 9px; font-weight: 750; gap: 7px; letter-spacing: 1.4px; }
 .welcome-banner h2 { color: white; font-family: Georgia, serif; font-size: 27px; font-weight: 500; letter-spacing: -.4px; margin: 13px 0 7px; }

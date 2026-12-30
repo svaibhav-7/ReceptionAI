@@ -69,6 +69,7 @@
 .platform-quick-dates button:hover { background: #e4ede5; }
 .platform-row-actions { align-items: center; display: flex; gap: 5px; justify-content: flex-end; }
 .platform-inline-confirm { align-items: center; display: flex; gap: 6px; }
+.platform-delete-confirm { align-items: center; background: #faecea; border: 1px solid #f0d0cb; border-radius: 9px; color: #7e3932; display: flex; flex-wrap: wrap; font-size: 10px; gap: 10px; grid-column: 1 / -1; justify-content: space-between; padding: 9px 12px; }
 .platform-danger-btn { background: #b85c52; border: 1px solid #a84e44; color: #fff; }
 .platform-danger-btn:hover { background: #a24a40; }
 .platform-business-summary { align-items: flex-start; display: flex; gap: 11px; min-width: 0; }

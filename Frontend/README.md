@@ -36,12 +36,12 @@ This setup runs on your computer with SQLite and a deterministic mock receptioni
    npm run dev
    ```
 
-4. Open the Vite URL, create an owner account, then add business details, services, opening hours, and FAQs in **Business & AI** settings. In **AI & FAQs**, set the receptionist name, tone, supported languages, human-escalation guidance, and whether web chat or WhatsApp should process messages. In its **Website** section, choose whether the business already has a website or wants ReceptionAI to publish a hosted page. The hosted page uses the saved profile, active services, opening hours, assistant policy, and FAQs. Open it at `/b/<business-slug>`; the existing `/demo/<business-id>` link continues to work.
+4. Open the Vite URL and create an owner account. You can provide an optional business website URL during signup; it appears as the website link on the Overview page. If you leave it blank, choose whether ReceptionAI should publish a hosted page in **Business & AI → Website** settings. The Overview link opens the selected destination, or prompts you to configure website services if neither option is set. Then add business details, services, opening hours, and FAQs in **Business & AI** settings. In **AI & FAQs**, set the receptionist name, tone, supported languages, human-escalation guidance, and whether web chat or WhatsApp should process messages. The hosted page uses the saved profile, active services, opening hours, assistant policy, and FAQs. Open it at `/b/<business-slug>`; the existing `/demo/<business-id>` link continues to work.
 5. To test reminder scanning locally, open another backend terminal, activate `venv`, and run `python worker.py`. Without WhatsApp credentials and approved Meta templates, reminders are skipped; no real messages are sent.
 
 ## Google sign-in
 
-Google sign-in is optional. Create a Google OAuth client ID for a **Web application**, add `http://localhost:5173` (and `http://127.0.0.1:5173` if used) as authorized JavaScript origins, then set the same client ID in `Backend/.env` as `GOOGLE_CLIENT_ID` and `Frontend/.env` as `VITE_GOOGLE_CLIENT_ID`. No client secret is needed for this Google Identity Services ID-token flow. If the OAuth consent screen is in testing mode, add your Google account as a test user. Apply database migrations with `alembic upgrade head` before using Google sign-in on an existing database.
+Google sign-in is optional. Create a Google OAuth client ID for a **Web application**, add `http://localhost:5173` (and `http://127.0.0.1:5173` if used) as authorized JavaScript origins, then set the same client ID in `Backend/.env` as `GOOGLE_CLIENT_ID` and `Frontend/.env` as `VITE_GOOGLE_CLIENT_ID`. For a hosted deployment, also add the exact HTTPS frontend origin (for example, `https://your-project.vercel.app`) to the OAuth client's authorized JavaScript origins, set `GOOGLE_CLIENT_ID` in the backend provider's environment, and set `VITE_GOOGLE_CLIENT_ID` in the frontend provider's build environment. Redeploy the frontend after changing `VITE_` variables because Vite embeds them at build time. No client secret is needed for this Google Identity Services ID-token flow. If the OAuth consent screen is in testing mode, add your Google account as a test user. Apply database migrations with `alembic upgrade head` before using Google sign-in on an existing database.
 
 Google signup still asks for the business name. The Google account email is used for owner sign-in; the optional preferred business email is saved separately as the business contact address. Google Calendar access is not requested during sign-in and will require a separate consent flow when that integration is implemented.
 
@@ -130,8 +130,11 @@ Set these build environment variables:
 | --- | --- |
 | `VITE_API_URL` | The Render backend origin, e.g. `https://your-api.onrender.com` (no trailing slash) |
 | `VITE_DEMO_BUSINESS_ID` | The business ID to use for the login-page preview link |
+| `VITE_GOOGLE_CLIENT_ID` | The Google OAuth **Web application** client ID used by `GOOGLE_CLIENT_ID` on the backend |
 
 `VITE_` values are included in the public browser bundle; only put public configuration such as URLs and IDs there. The Vercel rewrite in [`vercel.json`](./vercel.json) serves the React app for direct visits to routes such as `/login`, `/app`, and `/demo/1`.
+
+If `VITE_GOOGLE_CLIENT_ID` is missing, the Google button is disabled. If `VITE_API_URL` is missing or incorrect, API requests cannot reach the separately deployed backend.
 
 Once Vercel has deployed, set its production origin in Render’s `FRONTEND_ORIGINS` and redeploy the backend if needed.
 

@@ -1,11 +1,12 @@
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
+from pydantic import BaseModel, EmailStr, Field, HttpUrl, field_validator, model_validator
 
 
 class RegisterRequest(BaseModel):
     email: EmailStr
     business_email: EmailStr | None = None
+    website_url: HttpUrl | None = None
     password: str = Field(min_length=8, max_length=72)
     full_name: str = Field(min_length=1, max_length=255)
     business_name: str = Field(min_length=1, max_length=255)
@@ -46,6 +47,7 @@ class GoogleAuthRequest(BaseModel):
     business_name: str | None = Field(default=None, max_length=255)
     business_email: EmailStr | None = None
     business_phone: str | None = Field(default=None, max_length=32)
+    website_url: HttpUrl | None = None
 
     @field_validator("full_name", "business_name", "business_phone")
     @classmethod

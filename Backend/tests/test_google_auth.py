@@ -58,6 +58,7 @@ def test_google_signup_creates_owner_and_separate_business_email(
             "mode": "register",
             "business_name": "Care Clinic",
             "business_email": "contact@careclinic.example.com",
+            "website_url": "https://careclinic.example.com",
         },
     )
 
@@ -69,6 +70,30 @@ def test_google_signup_creates_owner_and_separate_business_email(
         assert user.google_sub == "google-user-001"
         assert user.full_name == "Google Owner"
         assert business.email == "contact@careclinic.example.com"
+        assert business.has_website is True
+        assert business.website_url == "https://careclinic.example.com/"
+
+
+def test_password_signup_without_website_leaves_website_unconfigured(
+    google_auth_client,
+):
+    client, testing_session = google_auth_client
+
+    response = client.post(
+        "/auth/register",
+        json={
+            "email": "owner@example.com",
+            "password": "Owner-Password-123",
+            "full_name": "Owner",
+            "business_name": "Care Clinic",
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    with testing_session() as db:
+        business = db.query(Business).one()
+        assert business.has_website is None
+        assert business.website_url is None
 
 
 def test_google_login_links_existing_owner_by_verified_email(

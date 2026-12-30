@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Building2, Check, LogOut, Plus, RefreshCw, RotateCcw, Search, Shield, Users, X } from 'lucide-react'
+import { Building2, Check, LogOut, Plus, RefreshCw, RotateCcw, Search, Shield, Trash2, Users, X } from 'lucide-react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import api, { getErrorMessage } from '../services/api'
 import DatabaseControlPanel from '../components/DatabaseControlPanel'
@@ -41,9 +41,11 @@ function toRowValues(business) {
   }
 }
 
-function BusinessRow({ business, onSaved, onNotify, justSaved }) {
+function BusinessRow({ business, onSaved, onDeleted, onNotify, justSaved }) {
   const [values, setValues] = useState(() => toRowValues(business))
   const [saving, setSaving] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
 
   const initial = toRowValues(business)
@@ -90,6 +92,21 @@ function BusinessRow({ business, onSaved, onNotify, justSaved }) {
       setError(getErrorMessage(requestError))
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function removeBusiness() {
+    setDeleting(true)
+    setError('')
+    try {
+      await api.delete(`/platform-admin/businesses/${business.id}`)
+      setConfirmDelete(false)
+      await onDeleted?.()
+      onNotify?.(`Deleted business "${business.name}" and all its associated records.`)
+    } catch (requestError) {
+      setError(getErrorMessage(requestError))
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -164,13 +181,48 @@ function BusinessRow({ business, onSaved, onNotify, justSaved }) {
           <button
             type="button"
             className={`button button-small ${isDirty ? 'button-primary' : 'button-secondary'}`}
-            disabled={saving || !isDirty}
+            disabled={saving || deleting || !isDirty}
             onClick={save}
           >
             {saving ? 'Saving…' : 'Save'}
           </button>
+          <button
+            type="button"
+            className="icon-button danger-icon-btn"
+            title="Delete business"
+            aria-label={`Delete ${business.name}`}
+            disabled={saving || deleting}
+            onClick={() => setConfirmDelete((v) => !v)}
+          >
+            <Trash2 size={14} />
+          </button>
         </div>
       </div>
+      {confirmDelete && (
+        <div className="platform-delete-confirm" role="alert">
+          <span>
+            Permanently delete <strong>{business.name}</strong> and all its owners, customers, appointments, and chats?
+          </span>
+          <div className="platform-inline-confirm">
+            <button
+              type="button"
+              className="button button-small platform-danger-btn"
+              disabled={deleting}
+              onClick={removeBusiness}
+            >
+              {deleting ? 'Deleting…' : 'Confirm delete'}
+            </button>
+            <button
+              type="button"
+              className="button button-secondary button-small"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       {error && <div className="page-alert platform-row-error" role="alert">{error}</div>}
     </article>
   )
@@ -543,6 +595,7 @@ export default function PlatformAdminDashboard() {
                 key={`${business.id}-${business.account_status}-${business.subscription_plan || ''}-${business.subscription_interval || ''}-${business.subscription_status}-${business.subscription_expires_at || ''}`}
                 justSaved={savedBusinessId === business.id}
                 onSaved={refresh}
+                onDeleted={refresh}
                 onNotify={setNotice}
               />
             ))}

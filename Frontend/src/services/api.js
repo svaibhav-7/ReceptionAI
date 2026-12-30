@@ -17,6 +17,9 @@ api.interceptors.request.use((config) => {
 })
 
 export function getErrorMessage(error) {
+  if (error.code === 'ERR_NETWORK') {
+    return 'Cannot reach the ReceptionAI API. Check that the deployed API is available and VITE_API_URL points to its HTTPS URL.'
+  }
   const detail = error.response?.data?.detail
   if (typeof detail === 'string') return detail
   if (Array.isArray(detail)) return detail.map((item) => item.msg).join(', ')

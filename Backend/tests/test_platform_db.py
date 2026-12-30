@@ -5,7 +5,16 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.security import hash_password
 from app.database.connection import Base, get_db
-from app.database.models import Business, PlatformAdmin
+from app.database.models import (
+    Business,
+    Conversation,
+    Customer,
+    Message,
+    PaymentTransaction,
+    PlatformAdmin,
+    Service,
+    User,
+)
 from app.main import app
 from app.routers.platform_admin import _platform_admin_token
 
@@ -114,5 +123,53 @@ def test_platform_db_control_crud_export_and_readonly_sql():
             headers=super_headers,
         )
         assert bad_sql.status_code == 400
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_platform_admin_can_delete_business_with_child_records():
+    client, TestingSession = _make_test_client()
+    try:
+        with TestingSession() as db:
+            admin = PlatformAdmin(
+                email="admin@receptionai.test",
+                full_name="Platform Admin",
+                password_hash=hash_password("StrongPass123!"),
+                is_super_admin=False,
+                is_active=True,
+            )
+            biz = Business(name="Delete Me Clinic", slug="delete-me", timezone="UTC")
+            db.add_all([admin, biz])
+            db.flush()
+            owner = User(
+                business_id=biz.id,
+                email="owner@deleteme.test",
+                full_name="Owner",
+                password_hash=hash_password("StrongPass123!"),
+            )
+            customer = Customer(business_id=biz.id, full_name="Cust", phone="+15551111")
+            service = Service(business_id=biz.id, name="Consult", duration_minutes=30, price=500)
+            db.add_all([owner, customer, service])
+            db.flush()
+            conv = Conversation(business_id=biz.id, customer_id=customer.id, channel="web", status="open")
+            tx = PaymentTransaction(
+                business_id=biz.id,
+                plan="starter",
+                interval="monthly",
+                amount_inr=999,
+                order_id="order_del_1",
+                status="paid",
+            )
+            db.add_all([conv, tx])
+            db.flush()
+            db.add(Message(conversation_id=conv.id, sender="customer", content="Hello"))
+            db.commit()
+            headers = {"Authorization": f"Bearer {_platform_admin_token(admin.id)}"}
+            biz_id = biz.id
+
+        res = client.delete(f"/platform-admin/businesses/{biz_id}", headers=headers)
+        assert res.status_code == 204
+        with TestingSession() as db:
+            assert db.get(Business, biz_id) is None
     finally:
         app.dependency_overrides.clear()

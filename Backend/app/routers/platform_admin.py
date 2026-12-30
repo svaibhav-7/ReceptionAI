@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, status
 from jose import JWTError, jwt
 from pydantic import BaseModel, EmailStr, Field, field_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from fastapi.security import OAuth2PasswordBearer
@@ -14,7 +14,21 @@ from fastapi.security import OAuth2PasswordBearer
 from app.core.config import settings
 from app.core.security import ALGORITHM, hash_password, verify_password
 from app.database.connection import get_db
-from app.database.models import Business, PlatformAdmin, User
+from app.database.models import (
+    Appointment,
+    AppointmentReminder,
+    Business,
+    BusinessClosure,
+    BusinessFAQ,
+    Conversation,
+    Customer,
+    Message,
+    PaymentTransaction,
+    PlatformAdmin,
+    Service,
+    User,
+    WhatsAppOutboundMessage,
+)
 
 
 router = APIRouter(prefix="/platform-admin", tags=["platform administration"])
@@ -375,6 +389,58 @@ def update_platform_business(
     db.commit()
     db.refresh(business)
     return _business_item(db, business)
+
+
+@router.delete(
+    "/businesses/{business_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_platform_business(
+    business_id: int,
+    admin: CurrentPlatformAdmin,
+    db: Session = Depends(get_db),
+) -> None:
+    business = db.get(Business, business_id)
+    if business is None:
+        raise HTTPException(status_code=404, detail="Business not found.")
+
+    conversation_ids = select(Conversation.id).where(
+        Conversation.business_id == business_id
+    )
+    message_ids = select(Message.id).where(
+        Message.conversation_id.in_(conversation_ids)
+    )
+    appointment_ids = select(Appointment.id).where(
+        Appointment.business_id == business_id
+    )
+
+    db.execute(
+        delete(WhatsAppOutboundMessage).where(
+            WhatsAppOutboundMessage.message_id.in_(message_ids)
+        )
+    )
+    db.execute(delete(Message).where(Message.conversation_id.in_(conversation_ids)))
+    db.execute(delete(Conversation).where(Conversation.business_id == business_id))
+    db.execute(
+        delete(AppointmentReminder).where(
+            AppointmentReminder.appointment_id.in_(appointment_ids)
+        )
+    )
+    db.execute(delete(Appointment).where(Appointment.business_id == business_id))
+    db.execute(
+        delete(PaymentTransaction).where(
+            PaymentTransaction.business_id == business_id
+        )
+    )
+    db.execute(delete(BusinessFAQ).where(BusinessFAQ.business_id == business_id))
+    db.execute(
+        delete(BusinessClosure).where(BusinessClosure.business_id == business_id)
+    )
+    db.execute(delete(Service).where(Service.business_id == business_id))
+    db.execute(delete(Customer).where(Customer.business_id == business_id))
+    db.execute(delete(User).where(User.business_id == business_id))
+    db.delete(business)
+    db.commit()
 
 
 @router.get("/admins", response_model=list[PlatformAdminSummary])
