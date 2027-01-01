@@ -642,35 +642,6 @@ def _build_conversation_summary(
         if summary:
             return summary
 
-    if (
-        settings.AI_MODE == "gemini"
-        and settings.GEMINI_API_KEY
-        and transcript_lines
-    ):
-        try:
-            from google import genai
-
-            client = genai.Client(api_key=settings.GEMINI_API_KEY)
-            result = client.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=summary_prompt,
-            )
-            text = (result.text or "").strip()
-            if text:
-                return text[:2000]
-        except Exception:
-            logger.exception(
-                "Gemini conversation summary failed for business_id=%s",
-                conversation.business_id,
-            )
-            if settings.AI_MODE == "gemini":
-                summary = _nvidia_conversation_summary(
-                    summary_prompt,
-                    conversation.business_id,
-                )
-                if summary:
-                    return summary
-
     customer_msgs = [m.content.strip() for m in messages if m.sender == "customer" and m.content.strip()]
     last_msg = messages[-1].content.strip()
     first_request = customer_msgs[0] if customer_msgs else last_msg

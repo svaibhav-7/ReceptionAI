@@ -10,7 +10,7 @@ jobs:
     env:
       DATABASE_URL: "sqlite+pysqlite:///:memory:"
       SECRET_KEY: ci-only-secret-key-that-is-at-least-32-characters
-      GEMINI_API_KEY: ci-placeholder
+      AI_MODE: mock
       FRONTEND_ORIGINS: http://localhost:5173
     steps:
       - uses: actions/checkout@v4

@@ -1,6 +1,6 @@
 # ReceptionAI
 
-An AI-powered receptionist platform with a FastAPI backend and a React + Vite frontend. It provides an owner/admin dashboard, appointment booking, a Gemini-powered AI chatbot with human handoff support, scheduled appointment reminders, and WhatsApp integration.
+An AI-powered receptionist platform with a FastAPI backend and a React + Vite frontend. It provides an owner/admin dashboard, appointment booking, an NVIDIA-powered AI chatbot with human handoff support, scheduled appointment reminders, and WhatsApp integration.
 
 ## Project Structure
 
@@ -23,7 +23,7 @@ An AI-powered receptionist platform with a FastAPI backend and a React + Vite fr
 
 ## Tech Stack
 
-- **Backend:** Python, FastAPI, Uvicorn, SQLAlchemy, Alembic, Pydantic Settings, APScheduler, Google GenAI (`google-genai`), PostgreSQL (`psycopg`)
+- **Backend:** Python, FastAPI, Uvicorn, SQLAlchemy, Alembic, Pydantic Settings, APScheduler, NVIDIA NIM, PostgreSQL (`psycopg`)
 - **Frontend:** React 19, Vite, Tailwind CSS v4, React Router, Axios, Lucide React
 
 ## Prerequisites
@@ -31,7 +31,7 @@ An AI-powered receptionist platform with a FastAPI backend and a React + Vite fr
 - Python 3.11+
 - Node.js & npm
 - A configured database (e.g., PostgreSQL) for `DATABASE_URL`
-- A Google Gemini API key
+- An NVIDIA API key for live AI responses
 
 ---
 
@@ -53,12 +53,10 @@ Create `Backend/.env` with your configuration (do not commit `.env` files):
 ```env
 DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/receptionai
 SECRET_KEY=your_secret_key
-GEMINI_API_KEY=your_gemini_api_key
-AI_MODE=gemini
-NVIDIA_API_KEY=your_nvidia_api_key_optional_fallback
+AI_MODE=nvidia
+NVIDIA_API_KEY=your_nvidia_api_key
 
 # Optional (defaults shown)
-GEMINI_MODEL=gemini-3.8-flash
 NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
 NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
 ACCESS_TOKEN_EXPIRE_MINUTES=60

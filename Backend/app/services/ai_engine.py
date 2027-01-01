@@ -200,12 +200,6 @@ def _execute_tool(
     raise ValueError(f"Unknown backend tool: {name}")
 
 
-def _create_genai_client():
-    from google import genai
-
-    return genai.Client(api_key=settings.GEMINI_API_KEY)
-
-
 def _generate_mock_reply(
     db: Session,
     business: Business,
@@ -245,8 +239,8 @@ def _generate_mock_reply(
         )
 
     return (
-        "Local development mock is enabled. Configure a Gemini or NVIDIA API key "
-        "and set AI_MODE to the selected provider to test live AI responses."
+        "Local development mock is enabled. Configure NVIDIA_API_KEY and "
+        "set AI_MODE=nvidia to test live AI responses."
     )
 
 
@@ -421,134 +415,4 @@ def generate_receptionist_reply(
 ) -> str:
     if settings.AI_MODE == "mock":
         return _generate_mock_reply(db, business, message)
-    if settings.AI_MODE == "nvidia":
-        return _generate_nvidia_reply(db, business, message, history=history)
-
-    from google.genai import types
-
-    function_declarations = [
-        types.FunctionDeclaration(
-            name="get_services",
-            description="Return active services and their prices for this business.",
-            parameters_json_schema={"type": "object", "properties": {}},
-        ),
-        types.FunctionDeclaration(
-            name="get_business_hours",
-            description="Return the configured business opening hours and timezone.",
-            parameters_json_schema={"type": "object", "properties": {}},
-        ),
-        types.FunctionDeclaration(
-            name="search_business_faq",
-            description="Search this business's FAQ entries for an answer.",
-            parameters_json_schema={
-                "type": "object",
-                "properties": {
-                    "question": {
-                        "type": "string",
-                        "description": "The customer's question to search for.",
-                    }
-                },
-                "required": ["question"],
-            },
-        ),
-        types.FunctionDeclaration(
-            name="check_availability",
-            description=(
-                "Return estimated available start times for a service on a date. "
-                "This does not reserve an appointment."
-            ),
-            parameters_json_schema={
-                "type": "object",
-                "properties": {
-                    "service_id": {
-                        "type": "integer",
-                        "description": "The service_id returned by get_services.",
-                    },
-                    "date": {
-                        "type": "string",
-                        "description": "Requested date in YYYY-MM-DD format.",
-                    },
-                },
-                "required": ["service_id", "date"],
-            },
-        ),
-        types.FunctionDeclaration(
-            name="get_human_support_contact",
-            description="Return the business's public phone contact for human help.",
-            parameters_json_schema={"type": "object", "properties": {}},
-        ),
-    ]
-    tools = [types.Tool(function_declarations=function_declarations)]
-    contents = [
-        types.Content(
-            role="user" if sender in {"customer", "user"} else "model",
-            parts=[types.Part.from_text(text=content)],
-        )
-        for sender, content in history or []
-    ]
-    contents.append(
-        types.Content(
-            role="user",
-            parts=[types.Part.from_text(text=message)],
-        )
-    )
-
-    try:
-        with _create_genai_client() as client:
-            for _ in range(MAX_TOOL_ROUNDS):
-                response = client.models.generate_content(
-                    model=settings.GEMINI_MODEL,
-                    contents=contents,
-                    config=types.GenerateContentConfig(
-                        system_instruction=build_system_prompt(business),
-                        tools=tools,
-                        temperature=0.2,
-                    ),
-                )
-                function_calls = response.function_calls or []
-                if not function_calls:
-                    if not response.text:
-                        raise RuntimeError("The AI provider returned no text response.")
-                    return response.text.strip()
-
-                if not response.candidates or response.candidates[0].content is None:
-                    raise RuntimeError("The AI provider returned an invalid tool call.")
-                contents.append(response.candidates[0].content)
-
-                function_responses = []
-                for function_call in function_calls:
-                    if function_call.name is None:
-                        raise RuntimeError("The AI provider returned an unnamed tool call.")
-                    arguments = dict(function_call.args or {})
-                    try:
-                        result = _execute_tool(
-                            function_call.name,
-                            arguments,
-                            db,
-                            business,
-                        )
-                    except (
-                        BookingConfigurationError,
-                        KeyError,
-                        ServiceNotFoundError,
-                        TypeError,
-                        ValueError,
-                    ) as error:
-                        result = {"error": str(error)}
-                    function_responses.append(
-                        types.Part.from_function_response(
-                            name=function_call.name,
-                            response={"result": result},
-                        )
-                    )
-                contents.append(
-                    types.Content(role="tool", parts=function_responses)
-                )
-    except Exception:
-        logger.exception("Gemini AI request failed for business_id=%s", business.id)
-        if settings.NVIDIA_API_KEY:
-            logger.info("Falling back to NVIDIA Nemotron for business_id=%s", business.id)
-            return _generate_nvidia_reply(db, business, message, history=history)
-        return _fallback_ai_reply(db, business, message)
-
-    raise RuntimeError("The AI provider exceeded the allowed tool-call rounds.")
+    return _generate_nvidia_reply(db, business, message, history=history)

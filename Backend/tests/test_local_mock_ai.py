@@ -47,9 +47,22 @@ def test_production_rejects_mock_ai():
             AI_MODE="mock",
         )
     except ValueError as error:
-        assert "Production must use AI_MODE=nvidia or AI_MODE=gemini" in str(error)
+        assert "Production must use AI_MODE=nvidia" in str(error)
     else:
         raise AssertionError("Production must reject mock AI mode")
+
+
+def test_gemini_mode_is_rejected():
+    try:
+        Settings(
+            DATABASE_URL="sqlite:///./unused.db",
+            SECRET_KEY="x" * 40,
+            AI_MODE="gemini",
+        )
+    except ValueError as error:
+        assert "AI_MODE" in str(error)
+    else:
+        raise AssertionError("Gemini mode must not be supported")
 
 
 def test_system_prompt_uses_business_specific_assistant_configuration():
@@ -146,32 +159,6 @@ def test_nvidia_nemotron_executes_tool_call_and_returns_reply(monkeypatch):
 
     assert "Checkup" in reply
     assert len(calls) == 2
-
-
-def test_gemini_failure_falls_back_to_nvidia(monkeypatch):
-    engine = create_engine("sqlite:///:memory:")
-    Base.metadata.create_all(engine)
-
-    with Session(engine) as db:
-        business = models.Business(name="Fallback Clinic", slug="fallback-clinic")
-        db.add(business)
-        db.commit()
-
-        monkeypatch.setattr(ai_engine.settings, "AI_MODE", "gemini")
-        monkeypatch.setattr(ai_engine.settings, "NVIDIA_API_KEY", "nvapi-test-key")
-
-        def fail_gemini_client():
-            raise RuntimeError("Gemini unavailable")
-
-        def nvidia_fallback(_db, _business, _message, history=None):
-            return "NVIDIA fallback response"
-
-        monkeypatch.setattr(ai_engine, "_create_genai_client", fail_gemini_client)
-        monkeypatch.setattr(ai_engine, "_generate_nvidia_reply", nvidia_fallback)
-
-        reply = ai_engine.generate_receptionist_reply(db, business, "Hello")
-
-    assert reply == "NVIDIA fallback response"
 
 
 def test_production_nvidia_failure_uses_safe_error_response(monkeypatch):

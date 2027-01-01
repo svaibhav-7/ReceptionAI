@@ -7,7 +7,6 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse
-from google.genai.errors import APIError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -287,7 +286,7 @@ def _process_incoming_message(
             incoming.content,
             history=history,
         )
-    except (APIError, RuntimeError) as error:
+    except RuntimeError as error:
         logger.warning(
             "WhatsApp AI reply failed; handing conversation to the business",
             extra={

@@ -17,7 +17,6 @@ fastapi==0.168.4
 filelock==3.32.3
 fsspec==2026.7.0
 google-auth==2.63.7
-google-genai==3.12.0
 h11==0.16.0
 httpcore==1.0.9
 httpcore2==2.18.2
