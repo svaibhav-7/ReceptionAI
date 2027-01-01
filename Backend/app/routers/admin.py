@@ -1,4 +1,5 @@
 from datetime import date, datetime, time, timedelta, timezone
+import logging
 import os
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -13,17 +14,21 @@ from app.core.security import get_current_user
 from app.database.connection import get_db
 from app.database.models import (
     Appointment,
+    AppointmentEvent,
     AppointmentReminder,
     Business,
     BusinessClosure,
     BusinessFAQ,
     Conversation,
     Customer,
+    CustomerContact,
     Message,
     Service,
+    Staff,
     User,
 )
 from app.schemas.admin import (
+    AdminAppointmentCreate,
     AppointmentListItem,
     AppointmentStatusUpdate,
     BusinessClosureRequest,
@@ -45,6 +50,16 @@ from app.schemas.admin import (
     ServiceResponse,
     ServiceUpdateRequest,
 )
+from app.services.booking_engine import (
+    BookingConfigurationError,
+    ServiceNotFoundError,
+    SlotUnavailableError,
+    _local_date_for_start,
+    _normalize_requested_slot,
+    _set_reminders,
+    book_appointment,
+    get_available_slots,
+)
 from app.services.whatsapp_service import (
     process_whatsapp_delivery,
     queue_whatsapp_message,
@@ -52,6 +67,7 @@ from app.services.whatsapp_service import (
 
 
 router = APIRouter(prefix="/admin", tags=["admin"])
+logger = logging.getLogger(__name__)
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
@@ -82,6 +98,7 @@ def _appointment_item(
 ) -> AppointmentListItem:
     return AppointmentListItem(
         id=appointment.id,
+        service_id=service.id,
         customer_name=customer.full_name,
         customer_phone=customer.phone,
         service_name=service.name,
@@ -191,7 +208,7 @@ def get_admin_appointments(
     if start_date is not None and end_date is not None and end_date < start_date:
         raise HTTPException(status_code=422, detail="end_date must not precede start_date.")
     if appointment_status is not None:
-        if appointment_status not in {"confirmed", "cancelled"}:
+        if appointment_status not in {"pending", "confirmed", "completed", "no_show", "cancelled", "rescheduled"}:
             raise HTTPException(status_code=422, detail="Unsupported appointment status.")
         statement = statement.where(Appointment.status == appointment_status)
 
@@ -204,6 +221,81 @@ def get_admin_appointments(
     ]
 
 
+@router.get("/appointments/availability")
+def get_admin_appointment_availability(
+    user: CurrentUser,
+    service_id: int = Query(ge=1),
+    requested_date: date = Query(),
+    exclude_appointment_id: int | None = Query(default=None, ge=1),
+    db: Session = Depends(get_db),
+) -> dict:
+    business = _business_for_owner(db, user)
+    service = db.scalar(
+        select(Service).where(
+            Service.id == service_id,
+            Service.business_id == business.id,
+        )
+    )
+    if service is None:
+        raise HTTPException(status_code=404, detail="Service not found.")
+    try:
+        availability = get_available_slots(
+            db,
+            business,
+            service_id,
+            requested_date,
+            service=service,
+            exclude_appointment_id=exclude_appointment_id,
+        )
+    except BookingConfigurationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {
+        "configured": availability.configured,
+        "closed": availability.closed,
+        "timezone": availability.timezone,
+        "slots": [slot.isoformat() for slot in availability.slots],
+    }
+
+
+@router.post(
+    "/appointments",
+    response_model=AppointmentListItem,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_admin_appointment(
+    request: AdminAppointmentCreate,
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> AppointmentListItem:
+    business_id = user.business_id
+    db.commit()
+    try:
+        appointment, _ = book_appointment(
+            db,
+            business_id=business_id,
+            service_id=request.service_id,
+            customer_name=request.customer_name.strip(),
+            customer_phone=request.customer_phone.strip(),
+            customer_email=str(request.customer_email) if request.customer_email else None,
+            start_time=request.start_time,
+            staff_id=request.staff_id,
+        )
+    except ServiceNotFoundError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except BookingConfigurationError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except SlotUnavailableError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    row = db.execute(
+        _appointments_query(user.business_id).where(Appointment.id == appointment.id)
+    ).first()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Appointment not found.")
+    appt, customer, service = row
+    return _appointment_item(appt, customer, service)
+
+
 @router.patch("/appointments/{appointment_id}", response_model=AppointmentListItem)
 def cancel_admin_appointment(
     appointment_id: Annotated[int, Path(ge=1)],
@@ -211,6 +303,9 @@ def cancel_admin_appointment(
     user: CurrentUser,
     db: Session = Depends(get_db),
 ) -> AppointmentListItem:
+    if request.status is None and request.start_time is None:
+        raise HTTPException(status_code=422, detail="Provide a new status or start_time.")
+
     row = db.execute(
         _appointments_query(user.business_id)
         .where(Appointment.id == appointment_id)
@@ -219,17 +314,73 @@ def cancel_admin_appointment(
     if row is None:
         raise HTTPException(status_code=404, detail="Appointment not found.")
     appointment, customer, service = row
-    if appointment.status != "confirmed":
-        raise HTTPException(status_code=409, detail="Appointment is not confirmed.")
-    appointment.status = request.status
-    reminders = db.scalars(
-        select(AppointmentReminder).where(
-            AppointmentReminder.appointment_id == appointment.id,
-            AppointmentReminder.status == "pending",
-        )
-    ).all()
-    for reminder in reminders:
-        reminder.status = "cancelled"
+
+    if request.start_time is not None:
+        if appointment.status in {"cancelled", "completed", "no_show"}:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot reschedule a {appointment.status} appointment.",
+            )
+        business = _business_for_owner(db, user)
+        try:
+            local_date = _local_date_for_start(business, request.start_time)
+            availability = get_available_slots(
+                db,
+                business,
+                service.id,
+                local_date,
+                service=service,
+                staff_id=appointment.staff_id,
+                exclude_appointment_id=appointment.id,
+            )
+            normalized_start = _normalize_requested_slot(request.start_time, availability)
+        except BookingConfigurationError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+        except SlotUnavailableError as error:
+            raise HTTPException(status_code=409, detail=str(error)) from error
+
+        appointment.start_time = normalized_start
+        appointment.end_time = normalized_start + timedelta(minutes=service.duration_minutes)
+        _set_reminders(db, appointment)
+        db.add(AppointmentEvent(
+            appointment_id=appointment.id,
+            from_status=appointment.status,
+            to_status="rescheduled",
+            actor="business_owner",
+        ))
+
+    if request.status is not None and request.status != appointment.status:
+        allowed = {
+            ("pending", "confirmed"),
+            ("pending", "cancelled"),
+            ("confirmed", "completed"),
+            ("confirmed", "no_show"),
+            ("confirmed", "cancelled"),
+            ("confirmed", "pending"),
+        }
+        if (appointment.status, request.status) not in allowed:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Cannot change appointment from {appointment.status} to {request.status}.",
+            )
+        previous_status = appointment.status
+        appointment.status = request.status
+        db.add(AppointmentEvent(
+            appointment_id=appointment.id,
+            from_status=previous_status,
+            to_status=request.status,
+            actor="business_owner",
+        ))
+        if request.status in {"cancelled", "completed", "no_show"}:
+            reminders = db.scalars(
+                select(AppointmentReminder).where(
+                    AppointmentReminder.appointment_id == appointment.id,
+                    AppointmentReminder.status == "pending",
+                )
+            ).all()
+            for reminder in reminders:
+                reminder.status = "cancelled"
+
     db.commit()
     db.refresh(appointment)
     return _appointment_item(appointment, customer, service)
@@ -286,6 +437,36 @@ def get_customers(
     ]
 
 
+@router.get("/customers/duplicates")
+def get_duplicate_customers(
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> list[dict]:
+    customers = db.scalars(
+        select(Customer)
+        .where(Customer.business_id == user.business_id)
+        .order_by(Customer.full_name)
+    ).all()
+    groups: dict[str, list[Customer]] = {}
+    for customer in customers:
+        identities = [
+            ("email", (customer.email or "").strip().casefold()),
+            ("phone", "".join(c for c in (customer.phone or "") if c.isdigit())),
+        ]
+        for channel, value in identities:
+            if value:
+                key = f"{channel}:{value}"
+                groups.setdefault(key, []).append(customer)
+    return [
+        {
+            "identity": identity,
+            "customer_ids": sorted({customer.id for customer in group}),
+        }
+        for identity, group in groups.items()
+        if len({customer.id for customer in group}) > 1
+    ]
+
+
 @router.get("/customers/{customer_id}", response_model=CustomerDetailResponse)
 def get_customer(
     customer_id: Annotated[int, Path(ge=1)],
@@ -317,6 +498,50 @@ def get_customer(
             for appointment, row_customer, service in rows
         ],
     )
+
+
+@router.post("/customers/{keep_customer_id}/merge/{remove_customer_id}")
+def merge_customers(
+    keep_customer_id: Annotated[int, Path(ge=1)],
+    remove_customer_id: Annotated[int, Path(ge=1)],
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+) -> dict:
+    if keep_customer_id == remove_customer_id:
+        raise HTTPException(status_code=422, detail="Choose two different customers.")
+    keep = db.scalar(
+        select(Customer).where(
+            Customer.id == keep_customer_id,
+            Customer.business_id == user.business_id,
+        )
+    )
+    remove = db.scalar(
+        select(Customer).where(
+            Customer.id == remove_customer_id,
+            Customer.business_id == user.business_id,
+        )
+    )
+    if keep is None or remove is None:
+        raise HTTPException(status_code=404, detail="Customer not found.")
+
+    db.execute(
+        Appointment.__table__.update()
+        .where(Appointment.customer_id == remove.id)
+        .values(customer_id=keep.id)
+    )
+    db.execute(
+        Conversation.__table__.update()
+        .where(Conversation.customer_id == remove.id)
+        .values(customer_id=keep.id)
+    )
+    db.execute(
+        CustomerContact.__table__.update()
+        .where(CustomerContact.customer_id == remove.id)
+        .values(customer_id=keep.id)
+    )
+    db.delete(remove)
+    db.commit()
+    return {"kept_customer_id": keep.id, "merged_customer_id": remove_customer_id}
 
 
 def _unread_count_for_conversation(db: Session, conversation: Conversation) -> int:
@@ -360,6 +585,39 @@ def _conversation_to_list_item(
     )
 
 
+def _nvidia_conversation_summary(prompt: str, business_id: int) -> str | None:
+    if not settings.NVIDIA_API_KEY:
+        return None
+    try:
+        import httpx
+
+        response = httpx.post(
+            f"{settings.NVIDIA_BASE_URL.rstrip('/')}/chat/completions",
+            headers={
+                "Authorization": f"Bearer {settings.NVIDIA_API_KEY}",
+                "Content-Type": "application/json",
+            },
+            json={
+                "model": settings.NVIDIA_MODEL,
+                "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.2,
+                "max_tokens": 256,
+            },
+            timeout=20.0,
+        )
+        response.raise_for_status()
+        summary = (
+            response.json()["choices"][0]["message"].get("content") or ""
+        ).strip()
+        return summary[:2000] or None
+    except Exception:
+        logger.exception(
+            "NVIDIA conversation summary failed for business_id=%s",
+            business_id,
+        )
+        return None
+
+
 def _build_conversation_summary(
     customer: Customer,
     conversation: Conversation,
@@ -373,8 +631,19 @@ def _build_conversation_summary(
         for msg in messages[-20:]
         if msg.content.strip()
     ]
+    summary_prompt = (
+        "Summarize this customer support conversation in 2-3 concise sentences "
+        "for a business owner CRM inbox. Include the customer's main request, "
+        "any booking/appointment details, and whether follow-up is needed.\n\n"
+        + "\n".join(transcript_lines)
+    )
+    if transcript_lines and settings.AI_MODE == "nvidia":
+        summary = _nvidia_conversation_summary(summary_prompt, conversation.business_id)
+        if summary:
+            return summary
+
     if (
-        settings.AI_MODE != "mock"
+        settings.AI_MODE == "gemini"
         and settings.GEMINI_API_KEY
         and transcript_lines
     ):
@@ -382,21 +651,25 @@ def _build_conversation_summary(
             from google import genai
 
             client = genai.Client(api_key=settings.GEMINI_API_KEY)
-            prompt = (
-                "Summarize this customer support conversation in 2-3 concise sentences "
-                "for a business owner CRM inbox. Include the customer's main request, "
-                "any booking/appointment details, and whether follow-up is needed.\n\n"
-                + "\n".join(transcript_lines)
-            )
             result = client.models.generate_content(
                 model=settings.GEMINI_MODEL,
-                contents=prompt,
+                contents=summary_prompt,
             )
             text = (result.text or "").strip()
             if text:
                 return text[:2000]
         except Exception:
-            pass
+            logger.exception(
+                "Gemini conversation summary failed for business_id=%s",
+                conversation.business_id,
+            )
+            if settings.AI_MODE == "gemini":
+                summary = _nvidia_conversation_summary(
+                    summary_prompt,
+                    conversation.business_id,
+                )
+                if summary:
+                    return summary
 
     customer_msgs = [m.content.strip() for m in messages if m.sender == "customer" and m.content.strip()]
     last_msg = messages[-1].content.strip()
@@ -610,6 +883,19 @@ def update_conversation_status(
         cleaned = updates["summary"].strip() if updates["summary"] else None
         conversation.summary = cleaned
         conversation.summary_updated_at = datetime.now(timezone.utc) if cleaned else None
+    if "assigned_staff_id" in updates:
+        staff_id = updates["assigned_staff_id"]
+        if staff_id is not None:
+            staff = db.scalar(
+                select(Staff).where(
+                    Staff.id == staff_id,
+                    Staff.business_id == user.business_id,
+                    Staff.is_active.is_(True),
+                )
+            )
+            if staff is None:
+                raise HTTPException(status_code=404, detail="Staff member not found.")
+        conversation.assigned_staff_id = staff_id
     db.commit()
     customer = db.get(Customer, conversation.customer_id)
     latest_message = db.scalar(

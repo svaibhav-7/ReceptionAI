@@ -3,6 +3,7 @@ import {
   ChartNoAxesCombined,
   CreditCard,
   MessageCircle,
+  PackagePlus,
   Settings,
   UsersRound,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ const links = [
   { to: '/app/customers', label: 'Customers', icon: UsersRound },
   { to: '/app/conversations', label: 'Conversations', icon: MessageCircle },
   { to: '/app/subscription', label: 'Subscription', icon: CreditCard },
+  { to: '/app/add-ons', label: 'Add-ons', icon: PackagePlus },
   { to: '/app/settings', label: 'Business & AI', icon: Settings },
 ]
 

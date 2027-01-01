@@ -11,8 +11,11 @@ class Settings(BaseSettings):
     DATABASE_URL: str
     SECRET_KEY: str = Field(min_length=32)
     GEMINI_API_KEY: str = ""
-    AI_MODE: Literal["gemini", "mock"] = "mock"
+    AI_MODE: Literal["nvidia", "gemini", "mock"] = "mock"
     GEMINI_MODEL: str = "gemini-3.8-flash"
+    NVIDIA_API_KEY: str = ""
+    NVIDIA_MODEL: str = "nvidia/nemotron-3.5-lightning-30b-a3b"
+    NVIDIA_BASE_URL: str = "https://integrate.api.nvidia.com/v1"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     FRONTEND_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
     WHATSAPP_VERIFY_TOKEN: str = ""
@@ -30,6 +33,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_BACKEND: Literal["memory", "redis"] = "memory"
     RAZORPAY_KEY_ID: str = ""
     RAZORPAY_KEY_SECRET: str = ""
+    RAZORPAY_WEBHOOK_SECRET: str = ""
     SUBSCRIPTION_GRACE_DAYS: int = Field(default=7, ge=0, le=90)
     GOOGLE_CLIENT_ID: str = ""
 
@@ -46,13 +50,20 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_ai_configuration(self):
         if self.ENVIRONMENT.lower() in {"production", "prod"}:
-            if self.AI_MODE != "gemini":
-                raise ValueError("Production must use AI_MODE=gemini.")
-            if not self.GEMINI_API_KEY:
+            if self.AI_MODE not in {"nvidia", "gemini"}:
+                raise ValueError("Production must use AI_MODE=nvidia or AI_MODE=gemini.")
+            if self.AI_MODE == "gemini" and not self.GEMINI_API_KEY:
                 raise ValueError("GEMINI_API_KEY is required in production.")
+            if self.AI_MODE == "nvidia" and not self.NVIDIA_API_KEY:
+                raise ValueError("NVIDIA_API_KEY is required in production.")
         if self.AI_MODE == "gemini" and not self.GEMINI_API_KEY:
             raise ValueError(
                 "GEMINI_API_KEY is required when AI_MODE=gemini. "
+                "Use AI_MODE=mock for local development."
+            )
+        if self.AI_MODE == "nvidia" and not self.NVIDIA_API_KEY:
+            raise ValueError(
+                "NVIDIA_API_KEY is required when AI_MODE=nvidia. "
                 "Use AI_MODE=mock for local development."
             )
         if self.RATE_LIMIT_BACKEND == "redis" and not self.REDIS_URL:

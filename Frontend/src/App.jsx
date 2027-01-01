@@ -11,6 +11,7 @@ import PlatformAdminDashboard from './pages/PlatformAdminDashboard'
 import PlatformAdminLogin from './pages/PlatformAdminLogin'
 import Settings from './pages/Settings'
 import Subscription from './pages/Subscription'
+import AddOns from './pages/AddOns'
 
 function PrivateWorkspace() {
   const { user, ready } = useAuth()
@@ -41,6 +42,7 @@ export default function App() {
         <Route path="customers" element={<Customers />} />
         <Route path="conversations" element={<Conversations />} />
         <Route path="subscription" element={<Subscription />} />
+        <Route path="add-ons" element={<AddOns />} />
         <Route path="settings" element={<Settings />} />
       </Route>
       <Route path="*" element={<HomeRedirect />} />

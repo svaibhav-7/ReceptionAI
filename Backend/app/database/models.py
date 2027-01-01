@@ -183,6 +183,9 @@ class Appointment(Base):
         ForeignKey("services.id"),
         nullable=False,
     )
+    staff_id: Mapped[int | None] = mapped_column(
+        ForeignKey("staff.id", ondelete="SET NULL")
+    )
     start_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     end_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="confirmed", nullable=False)
@@ -196,6 +199,7 @@ class Appointment(Base):
     business: Mapped[Business] = relationship(back_populates="appointments")
     customer: Mapped[Customer] = relationship(back_populates="appointments")
     service: Mapped[Service] = relationship(back_populates="appointments")
+    staff: Mapped[Staff | None] = relationship(back_populates="appointments")
     reminders: Mapped[list[AppointmentReminder]] = relationship(
         back_populates="appointment",
         cascade="all, delete-orphan",
@@ -233,6 +237,9 @@ class Conversation(Base):
     summary: Mapped[str | None] = mapped_column(Text)
     summary_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_read_message_id: Mapped[int | None] = mapped_column(Integer)
+    assigned_staff_id: Mapped[int | None] = mapped_column(
+        ForeignKey("staff.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -403,3 +410,410 @@ class PaymentTransaction(Base):
         nullable=False,
     )
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SubscriptionPlan(Base):
+    __tablename__ = "subscription_plans"
+    __table_args__ = (
+        Index("uq_subscription_plans_code", "code", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(32), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    monthly_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    yearly_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    features: Mapped[list[str] | None] = mapped_column(JSON)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class Subscription(Base):
+    __tablename__ = "subscriptions"
+    __table_args__ = (
+        Index("ix_subscriptions_business_status", "business_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    plan_id: Mapped[int] = mapped_column(
+        ForeignKey("subscription_plans.id"),
+        nullable=False,
+    )
+    interval: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    starts_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class AddOn(Base):
+    __tablename__ = "add_ons"
+    __table_args__ = (
+        Index("uq_add_ons_code", "code", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    code: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    pricing_type: Mapped[str] = mapped_column(
+        String(24), default="one_time", nullable=False
+    )
+    price_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    billing_interval: Mapped[str | None] = mapped_column(String(16))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class BusinessAddOn(Base):
+    __tablename__ = "business_add_ons"
+    __table_args__ = (
+        UniqueConstraint(
+            "business_id",
+            "add_on_id",
+            name="uq_business_add_on",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    add_on_id: Mapped[int] = mapped_column(
+        ForeignKey("add_ons.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(String(24), default="active", nullable=False)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class AddOnOrder(Base):
+    __tablename__ = "add_on_orders"
+    __table_args__ = (
+        Index("ix_add_on_orders_business_status", "business_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    add_on_id: Mapped[int] = mapped_column(
+        ForeignKey("add_ons.id"),
+        nullable=False,
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), default="requirements_submitted", nullable=False
+    )
+    requirements: Mapped[dict | None] = mapped_column(JSON)
+    payment_status: Mapped[str] = mapped_column(
+        String(24), default="pending", nullable=False
+    )
+    amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    payment_reference: Mapped[str | None] = mapped_column(String(255))
+    admin_notes: Mapped[str | None] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class FeatureEntitlement(Base):
+    __tablename__ = "feature_entitlements"
+    __table_args__ = (
+        UniqueConstraint(
+            "business_id",
+            "feature_code",
+            name="uq_feature_entitlement",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    feature_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    is_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    source: Mapped[str] = mapped_column(
+        String(24), default="subscription", nullable=False
+    )
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class Staff(Base):
+    __tablename__ = "staff"
+    __table_args__ = (
+        UniqueConstraint("business_id", "email", name="uq_staff_business_email"),
+        Index("ix_staff_business_active", "business_id", "is_active"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    email: Mapped[str | None] = mapped_column(String(320))
+    phone: Mapped[str | None] = mapped_column(String(32))
+    role: Mapped[str | None] = mapped_column(String(64))
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    appointments: Mapped[list[Appointment]] = relationship(back_populates="staff")
+    availability: Mapped[list[StaffAvailability]] = relationship(
+        back_populates="staff",
+        cascade="all, delete-orphan",
+    )
+
+
+class StaffAvailability(Base):
+    __tablename__ = "staff_availability"
+    __table_args__ = (
+        UniqueConstraint(
+            "staff_id",
+            "weekday",
+            "open_time",
+            "close_time",
+            name="uq_staff_availability",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    staff_id: Mapped[int] = mapped_column(
+        ForeignKey("staff.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    weekday: Mapped[str] = mapped_column(String(16), nullable=False)
+    open_time: Mapped[str] = mapped_column(String(5), nullable=False)
+    close_time: Mapped[str] = mapped_column(String(5), nullable=False)
+    is_available: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+    staff: Mapped[Staff] = relationship(back_populates="availability")
+
+
+class AppointmentEvent(Base):
+    __tablename__ = "appointment_events"
+    __table_args__ = (
+        Index("ix_appointment_events_appointment_created", "appointment_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    appointment_id: Mapped[int] = mapped_column(
+        ForeignKey("appointments.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    from_status: Mapped[str | None] = mapped_column(String(32))
+    to_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    actor: Mapped[str] = mapped_column(String(32), default="system", nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class CustomerContact(Base):
+    __tablename__ = "customer_contacts"
+    __table_args__ = (
+        UniqueConstraint("customer_id", "channel", "value", name="uq_customer_channel_value"),
+        Index("ix_customer_contacts_channel_value", "channel", "value"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    customer_id: Mapped[int] = mapped_column(
+        ForeignKey("customers.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    channel: Mapped[str] = mapped_column(String(16), nullable=False)
+    value: Mapped[str] = mapped_column(String(320), nullable=False)
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class Website(Base):
+    __tablename__ = "websites"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    order_id: Mapped[int | None] = mapped_column(
+        ForeignKey("add_on_orders.id", ondelete="SET NULL")
+    )
+    status: Mapped[str] = mapped_column(
+        String(24), default="requirements_submitted", nullable=False
+    )
+    staging_url: Mapped[str | None] = mapped_column(String(2048))
+    published_url: Mapped[str | None] = mapped_column(String(2048))
+    chatbot_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class WebsitePage(Base):
+    __tablename__ = "website_pages"
+    __table_args__ = (
+        UniqueConstraint("website_id", "slug", name="uq_website_page_slug"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    website_id: Mapped[int] = mapped_column(
+        ForeignKey("websites.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    slug: Mapped[str] = mapped_column(String(160), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[dict | None] = mapped_column(JSON)
+    is_published: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class Domain(Base):
+    __tablename__ = "domains"
+    __table_args__ = (
+        UniqueConstraint("hostname", name="uq_domain_hostname"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    website_id: Mapped[int] = mapped_column(
+        ForeignKey("websites.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    hostname: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(24), default="pending", nullable=False
+    )
+    dns_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    __table_args__ = (
+        Index("ix_audit_logs_business_created", "business_id", "created_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int | None] = mapped_column(
+        ForeignKey("businesses.id", ondelete="SET NULL")
+    )
+    actor_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    actor_id: Mapped[int | None] = mapped_column(Integer)
+    action: Mapped[str] = mapped_column(String(128), nullable=False)
+    target_type: Mapped[str | None] = mapped_column(String(64))
+    target_id: Mapped[int | None] = mapped_column(Integer)
+    metadata_: Mapped[dict | None] = mapped_column("metadata", JSON)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class AdminAction(Base):
+    __tablename__ = "admin_actions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform_admin_id: Mapped[int] = mapped_column(
+        ForeignKey("platform_admins.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    business_id: Mapped[int | None] = mapped_column(
+        ForeignKey("businesses.id", ondelete="SET NULL")
+    )
+    action: Mapped[str] = mapped_column(String(128), nullable=False)
+    details: Mapped[dict | None] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class Invoice(Base):
+    __tablename__ = "invoices"
+    __table_args__ = (
+        Index("ix_invoices_business_issued", "business_id", "issued_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    business_id: Mapped[int] = mapped_column(
+        ForeignKey("businesses.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    payment_transaction_id: Mapped[int | None] = mapped_column(
+        ForeignKey("payment_transactions.id", ondelete="SET NULL")
+    )
+    invoice_number: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="issued", nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+
+class PaymentRefund(Base):
+    __tablename__ = "payment_refunds"
+    __table_args__ = (
+        Index("ix_payment_refunds_transaction", "payment_transaction_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    payment_transaction_id: Mapped[int] = mapped_column(
+        ForeignKey("payment_transactions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    refund_id: Mapped[str] = mapped_column(String(128), unique=True, nullable=False)
+    amount_inr: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(24), default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )

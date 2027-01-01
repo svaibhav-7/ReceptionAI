@@ -20,6 +20,12 @@ from app.routers.platform_db import router as platform_db_router
 from app.routers.subscription import router as subscription_router
 from app.routers.whatsapp import router as whatsapp_router
 from app.routers.whatsapp_admin import router as whatsapp_admin_router
+from app.routers.addons import (
+    business_router as add_ons_business_router,
+    platform_router as add_ons_platform_router,
+    website_router,
+)
+from app.routers.staff import router as staff_router
 from app.services.notification_service import run_reminder_scan
 from app.services.whatsapp_service import process_due_whatsapp_deliveries
 
@@ -140,6 +146,10 @@ app.include_router(platform_admin_router)
 app.include_router(platform_db_router)
 app.include_router(whatsapp_router)
 app.include_router(whatsapp_admin_router)
+app.include_router(add_ons_business_router)
+app.include_router(add_ons_platform_router)
+app.include_router(staff_router)
+app.include_router(website_router)
 
 
 @app.get("/")

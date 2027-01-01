@@ -1,7 +1,15 @@
 import { ArrowUpRight, Clock3 } from 'lucide-react'
 import { formatDateTime } from '../utils/dateTime'
 
-export default function AppointmentTable({ appointments = [], timezone, compact = false, onCancel }) {
+export default function AppointmentTable({
+  appointments = [],
+  timezone,
+  compact = false,
+  onCancel,
+  onComplete,
+  onNoShow,
+  onReschedule,
+}) {
   if (!appointments.length) {
     return (
       <div className="empty-state">
@@ -11,6 +19,8 @@ export default function AppointmentTable({ appointments = [], timezone, compact 
       </div>
     )
   }
+
+  const hasActions = compact || onCancel || onComplete || onNoShow || onReschedule
 
   return (
     <div className="table-scroll">
@@ -22,7 +32,7 @@ export default function AppointmentTable({ appointments = [], timezone, compact 
             <th>Date & time</th>
             {!compact && <th>Contact</th>}
             <th>Status</th>
-            {(compact || onCancel) && <th aria-label={compact ? 'Open' : 'Actions'} />}
+            {hasActions && <th aria-label={compact ? 'Open' : 'Actions'} />}
           </tr>
         </thead>
         <tbody>
@@ -32,12 +42,35 @@ export default function AppointmentTable({ appointments = [], timezone, compact 
               <td>{appointment.service_name}</td>
               <td>{formatDateTime(appointment.start_time, timezone)}</td>
               {!compact && <td>{appointment.customer_phone || '—'}</td>}
-              <td><span className={`status-pill status-${appointment.status}`}>{appointment.status}</span></td>
-              {(compact || onCancel) && (
+              <td><span className={`status-pill status-${appointment.status}`}>{appointment.status.replace('_', ' ')}</span></td>
+              {hasActions && (
                 <td className="row-action">
-                  {compact ? <ArrowUpRight size={16} /> : appointment.status === 'confirmed' && (
-                    <button className="subtle-cancel" onClick={() => onCancel(appointment)}>Cancel</button>
-                  )}
+                  {compact ? (
+                    <ArrowUpRight size={16} />
+                  ) : appointment.status === 'confirmed' ? (
+                    <span className="appointment-row-actions">
+                      {onComplete && (
+                        <button type="button" className="subtle-action subtle-complete" onClick={() => onComplete(appointment)}>
+                          Complete
+                        </button>
+                      )}
+                      {onNoShow && (
+                        <button type="button" className="subtle-action" onClick={() => onNoShow(appointment)}>
+                          No-show
+                        </button>
+                      )}
+                      {onReschedule && (
+                        <button type="button" className="subtle-action" onClick={() => onReschedule(appointment)}>
+                          Reschedule
+                        </button>
+                      )}
+                      {onCancel && (
+                        <button type="button" className="subtle-cancel" onClick={() => onCancel(appointment)}>
+                          Cancel
+                        </button>
+                      )}
+                    </span>
+                  ) : null}
                 </td>
               )}
             </tr>

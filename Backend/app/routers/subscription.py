@@ -1,11 +1,12 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import json
 import math
 import secrets
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 import httpx
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -14,8 +15,17 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.security import get_current_user
 from app.database.connection import get_db
-from app.database.models import Business, PaymentTransaction, User
-from app.services.subscription_service import refresh_subscription_status
+from app.database.models import (
+    Business,
+    Invoice,
+    PaymentRefund,
+    PaymentTransaction,
+    User,
+)
+from app.services.subscription_service import (
+    refresh_subscription_status,
+    sync_core_entitlements,
+)
 
 
 router = APIRouter(prefix="/admin/subscription", tags=["subscription"])
@@ -332,6 +342,134 @@ def create_checkout_order(
     )
 
 
+@router.post("/webhook")
+async def razorpay_subscription_webhook(
+    request: Request,
+    x_razorpay_signature: Annotated[
+        str | None,
+        Header(alias="X-Razorpay-Signature"),
+    ] = None,
+    db: Session = Depends(get_db),
+) -> dict:
+    if not settings.RAZORPAY_WEBHOOK_SECRET:
+        raise HTTPException(status_code=503, detail="Razorpay webhook secret is not configured.")
+    raw_body = await request.body()
+    if len(raw_body) > 1_000_000:
+        raise HTTPException(status_code=413, detail="Webhook payload is too large.")
+    expected = hmac.new(
+        settings.RAZORPAY_WEBHOOK_SECRET.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+    if x_razorpay_signature is None or not hmac.compare_digest(
+        expected,
+        x_razorpay_signature,
+    ):
+        raise HTTPException(status_code=400, detail="Invalid Razorpay webhook signature.")
+    try:
+        payload = json.loads(raw_body)
+    except json.JSONDecodeError as error:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload.") from error
+
+    event = payload.get("event")
+    entity = (
+        payload.get("payload", {})
+        .get("payment", {})
+        .get("entity", {})
+    )
+    if event in {"payment.captured", "order.paid"}:
+        order_id = (
+            entity.get("order_id")
+            or payload.get("payload", {}).get("order", {}).get("entity", {}).get("id")
+        )
+        payment_id = entity.get("id")
+        if not order_id:
+            return {"received": True}
+        tx = db.scalar(
+            select(PaymentTransaction).where(PaymentTransaction.order_id == order_id)
+        )
+        if tx is None:
+            return {"received": True}
+        if tx.status != "paid":
+            now = datetime.now(timezone.utc)
+            tx.status = "paid"
+            tx.payment_id = payment_id
+            tx.verified_at = now
+            business = db.get(Business, tx.business_id)
+            if business is not None:
+                current_expiry = _as_utc(business.subscription_expires_at)
+                grace_ends_at = (
+                    current_expiry + timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
+                    if current_expiry is not None
+                    else None
+                )
+                base_time = (
+                    current_expiry
+                    if current_expiry is not None
+                    and (
+                        current_expiry > now
+                        or (grace_ends_at and now <= grace_ends_at)
+                    )
+                    else now
+                )
+                duration_days = 30 if tx.interval == "monthly" else 365
+                business.subscription_plan = tx.plan
+                business.subscription_interval = tx.interval
+                business.subscription_status = "active"
+                business.subscription_expires_at = base_time + timedelta(
+                    days=duration_days
+                )
+                sync_core_entitlements(db, business)
+                db.flush()
+                existing_invoice = db.scalar(
+                    select(Invoice).where(
+                        Invoice.payment_transaction_id == tx.id
+                    )
+                )
+                if existing_invoice is None:
+                    db.add(
+                        Invoice(
+                            business_id=business.id,
+                            payment_transaction_id=tx.id,
+                            invoice_number=f"INV-{tx.id:08d}",
+                            amount_inr=tx.amount_inr,
+                            currency=tx.currency,
+                        )
+                    )
+        db.commit()
+
+    if event == "refund.processed":
+        refund_entity = (
+            payload.get("payload", {})
+            .get("refund", {})
+            .get("entity", {})
+        )
+        payment_id = refund_entity.get("payment_id")
+        refund_id = refund_entity.get("id")
+        if payment_id and refund_id:
+            tx = db.scalar(
+                select(PaymentTransaction).where(
+                    PaymentTransaction.payment_id == payment_id
+                )
+            )
+            if tx is not None:
+                existing = db.scalar(
+                    select(PaymentRefund).where(PaymentRefund.refund_id == refund_id)
+                )
+                if existing is None:
+                    db.add(
+                        PaymentRefund(
+                            payment_transaction_id=tx.id,
+                            refund_id=refund_id,
+                            amount_inr=int(refund_entity.get("amount", 0)) // 100,
+                            status="processed",
+                        )
+                    )
+                    tx.status = "refunded"
+                    db.commit()
+    return {"received": True}
+
+
 @router.post("/verify", response_model=VerifyPaymentResponse)
 def verify_checkout_payment(
     request: VerifyPaymentRequest,
@@ -417,8 +555,79 @@ def verify_checkout_payment(
     business.subscription_expires_at = base_time + timedelta(days=duration_days)
     db.commit()
     db.refresh(business)
+    sync_core_entitlements(db, business)
     return VerifyPaymentResponse(
         status="paid",
         message="Payment verified! Subscription created, business activated, and AI features enabled.",
         subscription=_build_overview(db, business),
     )
+
+
+@router.post("/webhook/razorpay")
+async def razorpay_webhook(
+    request: Request,
+    x_razorpay_signature: Annotated[str | None, Header()] = None,
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    if not settings.RAZORPAY_KEY_SECRET:
+        raise HTTPException(status_code=503, detail="Razorpay webhook is not configured.")
+    if not x_razorpay_signature:
+        raise HTTPException(status_code=400, detail="Missing X-Razorpay-Signature header.")
+
+    raw_body = await request.body()
+    expected = hmac.new(
+        settings.RAZORPAY_KEY_SECRET.encode("utf-8"),
+        raw_body,
+        hashlib.sha256,
+    ).hexdigest()
+    if not hmac.compare_digest(expected, x_razorpay_signature):
+        raise HTTPException(status_code=400, detail="Invalid Razorpay webhook signature.")
+
+    payload = json.loads(raw_body.decode("utf-8"))
+    event_name = payload.get("event", "")
+    payment_entity = payload.get("payload", {}).get("payment", {}).get("entity", {})
+    order_id = payment_entity.get("order_id")
+    payment_id = payment_entity.get("id")
+    if not order_id:
+        return {"status": "ignored"}
+
+    tx = db.scalar(select(PaymentTransaction).where(PaymentTransaction.order_id == order_id))
+    if tx is None:
+        return {"status": "ignored"}
+
+    if event_name in {"payment.captured", "order.paid"} and tx.status != "paid" and payment_id:
+        business = db.get(Business, tx.business_id)
+        if business is not None:
+            now = datetime.now(timezone.utc)
+            tx.status = "paid"
+            tx.payment_id = payment_id
+            tx.signature = x_razorpay_signature
+            tx.failure_reason = None
+            tx.verified_at = now
+            current_expiry = _as_utc(business.subscription_expires_at)
+            grace_ends_at = (
+                current_expiry + timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
+                if current_expiry is not None
+                else None
+            )
+            base_time = (
+                current_expiry
+                if current_expiry is not None
+                and (current_expiry > now or (grace_ends_at and now <= grace_ends_at))
+                else now
+            )
+            duration_days = 30 if tx.interval == "monthly" else 365
+            business.subscription_plan = tx.plan
+            business.subscription_interval = tx.interval
+            business.subscription_status = "active"
+            business.subscription_expires_at = base_time + timedelta(days=duration_days)
+            db.commit()
+            db.refresh(business)
+            sync_core_entitlements(db, business)
+    elif event_name == "payment.failed" and tx.status == "pending":
+        tx.status = "failed"
+        tx.payment_id = payment_id
+        tx.failure_reason = payment_entity.get("error_description") or "Payment failed."
+        db.commit()
+
+    return {"status": "ok"}

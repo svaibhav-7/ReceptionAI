@@ -10,6 +10,15 @@ export function formatDateTime(value, timezone) {
   }).format(new Date(value))
 }
 
+export function formatTime(value, timezone) {
+  if (!value) return '—'
+  return new Intl.DateTimeFormat(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+    timeZone: timezone,
+  }).format(new Date(value))
+}
+
 export function dateKeyAt(value, timezone) {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: timezone,

@@ -27,6 +27,8 @@ from app.database.models import (
     PlatformAdmin,
     Service,
     User,
+    AuditLog,
+    AdminAction,
     WhatsAppOutboundMessage,
 )
 
@@ -512,3 +514,69 @@ def delete_platform_admin(
             )
     db.delete(target)
     db.commit()
+
+
+@router.get("/audit")
+def get_platform_audit(
+    admin: CurrentPlatformAdmin,
+    db: Session = Depends(get_db),
+    limit: int = Query(default=100, ge=1, le=500),
+) -> list[dict]:
+    logs = db.scalars(
+        select(AuditLog)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .limit(limit)
+    ).all()
+    return [
+        {
+            "id": log.id,
+            "business_id": log.business_id,
+            "actor_type": log.actor_type,
+            "actor_id": log.actor_id,
+            "action": log.action,
+            "target_type": log.target_type,
+            "target_id": log.target_id,
+            "metadata": log.metadata_,
+            "created_at": log.created_at,
+        }
+        for log in logs
+    ]
+
+
+@router.get("/analytics")
+def get_platform_analytics(
+    admin: CurrentPlatformAdmin,
+    db: Session = Depends(get_db),
+) -> dict:
+    business_count = db.scalar(select(func.count(Business.id))) or 0
+    active_count = db.scalar(
+        select(func.count(Business.id)).where(Business.account_status == "active")
+    ) or 0
+    subscription_count = db.scalar(
+        select(func.count(Business.id)).where(
+            Business.subscription_status == "active"
+        )
+    ) or 0
+    customer_count = db.scalar(select(func.count(Customer.id))) or 0
+    appointment_count = db.scalar(select(func.count(Appointment.id))) or 0
+    completed_count = db.scalar(
+        select(func.count(Appointment.id)).where(
+            Appointment.status == "completed"
+        )
+    ) or 0
+    conversation_count = db.scalar(select(func.count(Conversation.id))) or 0
+    paid_revenue = db.scalar(
+        select(func.coalesce(func.sum(PaymentTransaction.amount_inr), 0)).where(
+            PaymentTransaction.status == "paid"
+        )
+    ) or 0
+    return {
+        "businesses": business_count,
+        "active_businesses": active_count,
+        "active_subscriptions": subscription_count,
+        "customers": customer_count,
+        "appointments": appointment_count,
+        "completed_appointments": completed_count,
+        "conversations": conversation_count,
+        "paid_revenue_inr": int(paid_revenue),
+    }

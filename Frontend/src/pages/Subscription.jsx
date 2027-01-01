@@ -20,6 +20,18 @@ function formatInr(amount) {
   }).format(amount)
 }
 
+function loadRazorpayScript() {
+  if (window.Razorpay) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.onload = () => (window.Razorpay ? resolve() : reject(new Error('Razorpay failed to load.')))
+    script.onerror = () => reject(new Error('Could not load Razorpay Checkout.'))
+    document.head.appendChild(script)
+  })
+}
+
 function loadRazorpayCheckout() {
   if (window.Razorpay) return Promise.resolve()
   if (razorpayScriptPromise) return razorpayScriptPromise
@@ -133,6 +145,51 @@ export default function Subscription() {
       setPaymentProof(proof)
       await loadSubscription()
     } finally {
+      setVerifying(false)
+    }
+  }
+
+  async function openRazorpayCheckout() {
+    if (!checkoutOrder) return
+    setVerifying(true)
+    setError('')
+    try {
+      await loadRazorpayScript()
+      const rzp = new window.Razorpay({
+        key: checkoutOrder.key_id,
+        amount: checkoutOrder.amount_inr * 100,
+        currency: checkoutOrder.currency,
+        name: 'ReceptionAI',
+        description: `${checkoutOrder.plan} (${checkoutOrder.interval})`,
+        order_id: checkoutOrder.order_id,
+        handler: async (response) => {
+          try {
+            const { data } = await api.post('/admin/subscription/verify', {
+              order_id: response.razorpay_order_id || checkoutOrder.order_id,
+              payment_id: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+            })
+            setOverview(data.subscription)
+            setCheckoutOrder(null)
+            setNotice(data.message)
+          } catch (verifyError) {
+            setError(getErrorMessage(verifyError))
+            await loadSubscription()
+          } finally {
+            setVerifying(false)
+          }
+        },
+        modal: {
+          ondismiss: () => setVerifying(false),
+        },
+      })
+      rzp.on('payment.failed', (failure) => {
+        setError(failure?.error?.description || 'Payment failed in Razorpay.')
+        setVerifying(false)
+      })
+      rzp.open()
+    } catch (sdkError) {
+      setError(getErrorMessage(sdkError))
       setVerifying(false)
     }
   }
@@ -382,23 +439,37 @@ export default function Subscription() {
                 : 'Proceed to verify your payment signature.'}
             </p>
             <div className="checkout-actions">
-              <button
-                type="button"
-                className="button button-secondary"
-                disabled={verifying}
-                onClick={() => completeSandboxPayment(true)}
-              >
-                Simulate failed payment
-              </button>
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={verifying}
-                onClick={() => completeSandboxPayment(false)}
-              >
-                <ShieldCheck size={15} />
-                {verifying ? 'Verifying signature…' : `Pay ${formatInr(checkoutOrder.amount_inr)} & verify`}
-              </button>
+              {checkoutOrder.gateway === 'razorpay' ? (
+                <button
+                  type="button"
+                  className="button button-primary"
+                  disabled={verifying}
+                  onClick={openRazorpayCheckout}
+                >
+                  <ShieldCheck size={15} />
+                  {verifying ? 'Processing…' : `Pay ${formatInr(checkoutOrder.amount_inr)} with Razorpay`}
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={verifying}
+                    onClick={() => completeSandboxPayment(true)}
+                  >
+                    Simulate failed payment
+                  </button>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    disabled={verifying}
+                    onClick={() => completeSandboxPayment(false)}
+                  >
+                    <ShieldCheck size={15} />
+                    {verifying ? 'Verifying signature…' : `Pay ${formatInr(checkoutOrder.amount_inr)} & verify`}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

@@ -705,3 +705,17 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 900px) {
   .subscription-plans-grid, .subscription-health-grid { grid-template-columns: 1fr; }
 }
+.appointment-toolbar-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.appointment-row-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.subtle-action { background: #f4f6f3; border: 1px solid #e4e9e3; border-radius: 6px; color: #475149; cursor: pointer; font-size: 9px; font-weight: 600; padding: 4px 8px; }
+.subtle-action:hover { background: #eaf0ea; }
+.subtle-complete { background: #edf5ee; border-color: #d6e6d8; color: #3f6d4a; }
+.status-completed { background: #edf5ee; color: #3f6d4a; }
+.status-no_show { background: #faecea; color: #9c4a42; }
+.appointment-modal { max-width: 500px; }
+.appointment-modal-grid { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.appointment-modal-grid label { color: #566158; display: grid; font-size: 10px; font-weight: 600; gap: 5px; }
+.appointment-modal-grid input, .appointment-modal-grid select { background: #fff; border: 1px solid #e4e9e3; border-radius: 7px; color: #3d4940; font-size: 11px; min-height: 36px; padding: 7px 9px; width: 100%; }
+@media (max-width: 560px) {
+  .appointment-modal-grid { grid-template-columns: 1fr; }
+}

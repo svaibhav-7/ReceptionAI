@@ -54,9 +54,13 @@ Create `Backend/.env` with your configuration (do not commit `.env` files):
 DATABASE_URL=postgresql+psycopg://user:password@localhost:5432/receptionai
 SECRET_KEY=your_secret_key
 GEMINI_API_KEY=your_gemini_api_key
+AI_MODE=gemini
+NVIDIA_API_KEY=your_nvidia_api_key_optional_fallback
 
 # Optional (defaults shown)
 GEMINI_MODEL=gemini-3.8-flash
+NVIDIA_MODEL=nvidia/nemotron-3.5-lightning-30b-a3b
+NVIDIA_BASE_URL=https://integrate.api.nvidia.com/v1
 ACCESS_TOKEN_EXPIRE_MINUTES=60
 FRONTEND_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
 

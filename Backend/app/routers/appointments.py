@@ -111,6 +111,7 @@ def create_appointment(
             customer_phone=request.customer_phone,
             customer_email=request.customer_email,
             start_time=request.start_time,
+            staff_id=request.staff_id,
         )
     except (BusinessNotFoundError, ServiceNotFoundError) as error:
         raise HTTPException(status_code=404, detail=str(error)) from error

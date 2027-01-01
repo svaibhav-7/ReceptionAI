@@ -10,6 +10,7 @@ class AppointmentCreateRequest(BaseModel):
     customer_phone: str = Field(min_length=1, max_length=32)
     customer_email: str | None = Field(default=None, max_length=320)
     start_time: datetime
+    staff_id: int | None = Field(default=None, gt=0)
 
     @field_validator("customer_name", "customer_phone")
     @classmethod

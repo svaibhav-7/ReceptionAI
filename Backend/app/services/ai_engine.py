@@ -1,6 +1,9 @@
 import json
+import logging
 import re
 from datetime import date
+
+import httpx
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,6 +18,7 @@ from app.services.booking_engine import (
 
 
 MAX_TOOL_ROUNDS = 3
+logger = logging.getLogger(__name__)
 
 
 def build_system_prompt(business: Business) -> str:
@@ -241,9 +245,172 @@ def _generate_mock_reply(
         )
 
     return (
-        "Local development mock is enabled. Configure a Gemini API key and "
-        "AI_MODE=gemini to test live AI responses."
+        "Local development mock is enabled. Configure a Gemini or NVIDIA API key "
+        "and set AI_MODE to the selected provider to test live AI responses."
     )
+
+
+def _fallback_ai_reply(db: Session, business: Business, message: str) -> str:
+    if settings.ENVIRONMENT.lower() in {"production", "prod"}:
+        return (
+            "I'm having trouble generating a response right now. "
+            "Please try again in a moment or select 'Talk to a person' for help."
+        )
+    return _generate_mock_reply(db, business, message)
+
+
+def _generate_nvidia_reply(
+    db: Session,
+    business: Business,
+    message: str,
+    history: list[tuple[str, str]] | None = None,
+) -> str:
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "get_services",
+                "description": "Return active services and their prices for this business.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "search_business_faq",
+                "description": "Search this business's FAQ entries for an answer.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "question": {
+                            "type": "string",
+                            "description": "The customer's question to search for.",
+                        }
+                    },
+                    "required": ["question"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "check_availability",
+                "description": (
+                    "Return estimated available start times for a service on a date. "
+                    "This does not reserve an appointment."
+                ),
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "service_id": {
+                            "type": "integer",
+                            "description": "The service_id returned by get_services.",
+                        },
+                        "date": {
+                            "type": "string",
+                            "description": "Requested date in YYYY-MM-DD format.",
+                        },
+                    },
+                    "required": ["service_id", "date"],
+                },
+            },
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "get_human_support_contact",
+                "description": "Return the business's public phone contact for human help.",
+                "parameters": {"type": "object", "properties": {}},
+            },
+        },
+    ]
+
+    messages: list[dict] = [{"role": "system", "content": build_system_prompt(business)}]
+    for sender, content in history or []:
+        messages.append(
+            {
+                "role": "user" if sender in {"customer", "user"} else "assistant",
+                "content": content,
+            }
+        )
+    messages.append({"role": "user", "content": message})
+
+    url = f"{settings.NVIDIA_BASE_URL.rstrip('/')}/chat/completions"
+    headers = {
+        "Authorization": f"Bearer {settings.NVIDIA_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+    try:
+        with httpx.Client(timeout=30.0) as client:
+            for _ in range(MAX_TOOL_ROUNDS):
+                response = client.post(
+                    url,
+                    headers=headers,
+                    json={
+                        "model": settings.NVIDIA_MODEL,
+                        "messages": messages,
+                        "tools": tools,
+                        "temperature": 0.2,
+                        "max_tokens": 512,
+                    },
+                )
+                response.raise_for_status()
+                data = response.json()
+                assistant_msg = data["choices"][0]["message"]
+                tool_calls = assistant_msg.get("tool_calls") or []
+                if not tool_calls:
+                    text = (assistant_msg.get("content") or "").strip()
+                    if not text:
+                        raise RuntimeError("NVIDIA NIM returned an empty response.")
+                    return text
+
+                messages.append(assistant_msg)
+                for call in tool_calls:
+                    func = call.get("function") or {}
+                    name = func.get("name", "")
+                    raw_args = func.get("arguments") or "{}"
+                    try:
+                        arguments = (
+                            json.loads(raw_args)
+                            if isinstance(raw_args, str)
+                            else dict(raw_args)
+                        )
+                        if not isinstance(arguments, dict):
+                            raise ValueError("Tool arguments must be a JSON object.")
+                    except (json.JSONDecodeError, TypeError, ValueError) as error:
+                        arguments = {}
+                        result = {"error": f"Tool arguments must be a JSON object: {error}"}
+                        messages.append(
+                            {
+                                "role": "tool",
+                                "tool_call_id": call.get("id", ""),
+                                "content": json.dumps(result, ensure_ascii=True),
+                            }
+                        )
+                        continue
+                    try:
+                        result = _execute_tool(name, arguments, db, business)
+                    except (
+                        BookingConfigurationError,
+                        KeyError,
+                        ServiceNotFoundError,
+                        TypeError,
+                        ValueError,
+                    ) as error:
+                        result = {"error": str(error)}
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.get("id", ""),
+                            "content": json.dumps(result, ensure_ascii=True),
+                        }
+                    )
+    except Exception:
+        logger.exception("NVIDIA NIM request failed for business_id=%s", business.id)
+        return _fallback_ai_reply(db, business, message)
+
+    return _fallback_ai_reply(db, business, message)
 
 
 def generate_receptionist_reply(
@@ -254,6 +421,8 @@ def generate_receptionist_reply(
 ) -> str:
     if settings.AI_MODE == "mock":
         return _generate_mock_reply(db, business, message)
+    if settings.AI_MODE == "nvidia":
+        return _generate_nvidia_reply(db, business, message, history=history)
 
     from google.genai import types
 
@@ -324,55 +493,62 @@ def generate_receptionist_reply(
         )
     )
 
-    with _create_genai_client() as client:
-        for _ in range(MAX_TOOL_ROUNDS):
-            response = client.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=contents,
-                config=types.GenerateContentConfig(
-                    system_instruction=build_system_prompt(business),
-                    tools=tools,
-                    temperature=0.2,
-                ),
-            )
-            function_calls = response.function_calls or []
-            if not function_calls:
-                if not response.text:
-                    raise RuntimeError("The AI provider returned no text response.")
-                return response.text.strip()
-
-            if not response.candidates or response.candidates[0].content is None:
-                raise RuntimeError("The AI provider returned an invalid tool call.")
-            contents.append(response.candidates[0].content)
-
-            function_responses = []
-            for function_call in function_calls:
-                if function_call.name is None:
-                    raise RuntimeError("The AI provider returned an unnamed tool call.")
-                arguments = dict(function_call.args or {})
-                try:
-                    result = _execute_tool(
-                        function_call.name,
-                        arguments,
-                        db,
-                        business,
-                    )
-                except (
-                    BookingConfigurationError,
-                    KeyError,
-                    ServiceNotFoundError,
-                    TypeError,
-                    ValueError,
-                ) as error:
-                    result = {"error": str(error)}
-                function_responses.append(
-                    types.Part.from_function_response(
-                        name=function_call.name,
-                        response={"result": result},
-                    )
+    try:
+        with _create_genai_client() as client:
+            for _ in range(MAX_TOOL_ROUNDS):
+                response = client.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=contents,
+                    config=types.GenerateContentConfig(
+                        system_instruction=build_system_prompt(business),
+                        tools=tools,
+                        temperature=0.2,
+                    ),
                 )
-            contents.append(
-                types.Content(role="tool", parts=function_responses)
-            )
+                function_calls = response.function_calls or []
+                if not function_calls:
+                    if not response.text:
+                        raise RuntimeError("The AI provider returned no text response.")
+                    return response.text.strip()
+
+                if not response.candidates or response.candidates[0].content is None:
+                    raise RuntimeError("The AI provider returned an invalid tool call.")
+                contents.append(response.candidates[0].content)
+
+                function_responses = []
+                for function_call in function_calls:
+                    if function_call.name is None:
+                        raise RuntimeError("The AI provider returned an unnamed tool call.")
+                    arguments = dict(function_call.args or {})
+                    try:
+                        result = _execute_tool(
+                            function_call.name,
+                            arguments,
+                            db,
+                            business,
+                        )
+                    except (
+                        BookingConfigurationError,
+                        KeyError,
+                        ServiceNotFoundError,
+                        TypeError,
+                        ValueError,
+                    ) as error:
+                        result = {"error": str(error)}
+                    function_responses.append(
+                        types.Part.from_function_response(
+                            name=function_call.name,
+                            response={"result": result},
+                        )
+                    )
+                contents.append(
+                    types.Content(role="tool", parts=function_responses)
+                )
+    except Exception:
+        logger.exception("Gemini AI request failed for business_id=%s", business.id)
+        if settings.NVIDIA_API_KEY:
+            logger.info("Falling back to NVIDIA Nemotron for business_id=%s", business.id)
+            return _generate_nvidia_reply(db, business, message, history=history)
+        return _fallback_ai_reply(db, business, message)
 
     raise RuntimeError("The AI provider exceeded the allowed tool-call rounds.")

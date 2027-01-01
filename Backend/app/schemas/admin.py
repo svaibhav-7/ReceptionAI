@@ -24,6 +24,7 @@ SupportedLanguage = Literal[
 
 class AppointmentListItem(BaseModel):
     id: int
+    service_id: int
     customer_name: str
     customer_phone: str | None
     service_name: str
@@ -32,8 +33,18 @@ class AppointmentListItem(BaseModel):
     status: str
 
 
+class AdminAppointmentCreate(BaseModel):
+    service_id: int = Field(ge=1)
+    customer_name: str = Field(min_length=1, max_length=255)
+    customer_phone: str = Field(min_length=4, max_length=32)
+    customer_email: EmailStr | None = None
+    start_time: datetime
+    staff_id: int | None = Field(default=None, ge=1)
+
+
 class AppointmentStatusUpdate(BaseModel):
-    status: Literal["cancelled"]
+    status: Literal["pending", "confirmed", "completed", "no_show", "cancelled"] | None = None
+    start_time: datetime | None = None
 
 
 class DashboardOverview(BaseModel):
@@ -89,6 +100,7 @@ class ConversationStatusUpdate(BaseModel):
     status: Literal["open", "human", "resolved", "closed"] | None = None
     is_archived: bool | None = None
     summary: str | None = Field(default=None, max_length=2000)
+    assigned_staff_id: int | None = Field(default=None, gt=0)
 
 
 class ConversationSummaryResponse(BaseModel):

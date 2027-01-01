@@ -45,7 +45,7 @@ Google sign-in is optional. Create a Google OAuth client ID for a **Web applicat
 
 Google signup still asks for the business name. The Google account email is used for owner sign-in; the optional preferred business email is saved separately as the business contact address. Google Calendar access is not requested during sign-in and will require a separate consent flow when that integration is implemented.
 
-To try live Gemini responses, set `AI_MODE=gemini` and provide a valid `GEMINI_API_KEY` in `Backend/.env`. Provider pricing and free-tier limits can change, so this is optional and is not part of the zero-cost setup. Production configuration rejects mock AI mode.
+To use Gemini as the primary AI provider, set `AI_MODE=gemini` and provide `GEMINI_API_KEY`. `NVIDIA_API_KEY` is optional and enables NVIDIA NIM fallback if Gemini is unavailable. Alternatively, use `AI_MODE=nvidia` with `NVIDIA_API_KEY` to make NVIDIA primary. `NVIDIA_MODEL` and `NVIDIA_BASE_URL` have defaults shown in the backend example configuration. Keep both provider keys only in the backend environment, never in frontend variables. Provider pricing and free-tier limits can change; production configuration rejects mock AI mode.
 
 For a fresh database, initialize it from `Backend` with `python -m app.database.init_db` before starting the API. Do not run that command against an existing database without first reviewing its migration requirements.
 
@@ -100,7 +100,12 @@ Add these environment variables in Render. Keep secret values in the provider’
 | --- | --- |
 | `DATABASE_URL` | Supabase PostgreSQL session pooler URL |
 | `SECRET_KEY` | A strong, randomly generated secret |
+| `AI_MODE` | `gemini` for Gemini primary, or `nvidia` for NVIDIA primary |
 | `GEMINI_API_KEY` | Your Gemini API key |
+| `NVIDIA_API_KEY` | Optional when Gemini is primary; required when `AI_MODE=nvidia`; used for Gemini fallback |
+| `GEMINI_MODEL` | Optional; defaults to `gemini-3.8-flash` |
+| `NVIDIA_MODEL` | Optional; defaults to `nvidia/nemotron-3.5-lightning-30b-a3b` |
+| `NVIDIA_BASE_URL` | Optional; defaults to `https://integrate.api.nvidia.com/v1` |
 | `FRONTEND_ORIGINS` | The exact Vercel site origin, e.g. `https://your-project.vercel.app` (no trailing slash) |
 | `ENABLE_IN_PROCESS_SCHEDULER` | Set to `false`; run the scheduler in a separate worker |
 | `ENVIRONMENT` | `production` |

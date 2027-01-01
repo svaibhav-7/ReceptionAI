@@ -379,6 +379,7 @@ export default function PlatformAdminDashboard() {
   const [overview, setOverview] = useState(emptyOverview)
   const [businesses, setBusinesses] = useState([])
   const [admins, setAdmins] = useState([])
+  const [addOnOrders, setAddOnOrders] = useState([])
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
   const [activeFilter, setActiveFilter] = useState('all')
@@ -427,9 +428,10 @@ export default function PlatformAdminDashboard() {
     async function load() {
       try {
         const { data: currentAdmin } = await api.get('/platform-admin/auth/me')
-        const [overviewResponse, businessResponse] = await Promise.all([
+        const [overviewResponse, businessResponse, addOnResponse] = await Promise.all([
           api.get('/platform-admin/overview'),
           api.get('/platform-admin/businesses'),
+          api.get('/platform-admin/add-ons/orders'),
         ])
         const adminsResponse = currentAdmin.is_super_admin
           ? await api.get('/platform-admin/admins')
@@ -438,6 +440,7 @@ export default function PlatformAdminDashboard() {
         setAdmin(currentAdmin)
         setOverview(overviewResponse.data)
         setBusinesses(businessResponse.data)
+        setAddOnOrders(addOnResponse.data)
         setAdmins(adminsResponse.data)
       } catch (requestError) {
         if (!active) return
@@ -468,6 +471,8 @@ export default function PlatformAdminDashboard() {
       const { data } = await api.get('/platform-admin/overview')
       setOverview(data)
       await loadBusinesses()
+      const addOnResponse = await api.get('/platform-admin/add-ons/orders')
+      setAddOnOrders(addOnResponse.data)
       if (admin?.is_super_admin) await loadAdmins()
     } catch (requestError) {
       setError(getErrorMessage(requestError))
@@ -491,6 +496,20 @@ export default function PlatformAdminDashboard() {
     setQuery('')
     try {
       await loadBusinesses('')
+    } catch (requestError) {
+      setError(getErrorMessage(requestError))
+    }
+  }
+
+  async function updateAddOnOrder(orderId, status) {
+    setError('')
+    try {
+      await api.patch(`/platform-admin/add-ons/orders/${orderId}`, {
+        status,
+        payment_status: status === 'completed' ? 'paid' : 'pending',
+      })
+      setNotice('Add-on order status updated.')
+      await refresh()
     } catch (requestError) {
       setError(getErrorMessage(requestError))
     }
@@ -607,6 +626,39 @@ export default function PlatformAdminDashboard() {
             )}
           </div>
           <p className="platform-form-note">Suspending an account blocks owner login, the public page, website chat, new bookings, and WhatsApp processing/reminders. Existing records are retained; this does not permanently delete customer data.</p>
+        </section>
+
+        <section className="platform-panel">
+          <div className="platform-panel-heading">
+            <div><h2>Add-on orders</h2><p>Review requests and update fulfilment status.</p></div>
+          </div>
+          {addOnOrders.length ? (
+            <div className="platform-business-list">
+              {addOnOrders.map((order) => (
+                <div className="platform-business-row" key={order.id}>
+                  <div className="platform-business-primary">
+                    <strong>{order.business_name}</strong>
+                    <span>{order.add_on_name} · {order.payment_status}</span>
+                  </div>
+                  <select
+                    value={order.status}
+                    onChange={(event) => updateAddOnOrder(order.id, event.target.value)}
+                    aria-label={`Status for ${order.add_on_name}`}
+                  >
+                    <option value="requirements_submitted">Requirements submitted</option>
+                    <option value="payment_pending">Payment pending</option>
+                    <option value="paid">Paid</option>
+                    <option value="in_development">In development</option>
+                    <option value="review">Review</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state"><strong>No add-on orders</strong><p>New business requests will appear here.</p></div>
+          )}
         </section>
 
         {admin?.is_super_admin && (

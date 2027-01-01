@@ -15,6 +15,8 @@ from app.database.models import (
     BusinessClosure,
     Customer,
     Service,
+    Staff,
+    StaffAvailability,
 )
 
 
@@ -100,6 +102,7 @@ def get_available_slots(
     *,
     service: Service | None = None,
     exclude_appointment_id: int | None = None,
+    staff_id: int | None = None,
 ) -> Availability:
     service = service or _get_service(db, business.id, service_id)
     business_timezone = _business_timezone(business)
@@ -116,10 +119,20 @@ def get_available_slots(
     if is_holiday is not None:
         return Availability(True, True, business.timezone, ())
 
-    intervals = business.opening_hours.get(
-        requested_date.strftime("%A").casefold(),
-        [],
-    )
+    weekday = requested_date.strftime("%A").casefold()
+    intervals = business.opening_hours.get(weekday, [])
+    if staff_id is not None:
+        staff_availability = db.scalars(
+            select(StaffAvailability).where(
+                StaffAvailability.staff_id == staff_id,
+                StaffAvailability.weekday == weekday,
+                StaffAvailability.is_available.is_(True),
+            )
+        ).all()
+        intervals = [
+            {"open": row.open_time, "close": row.close_time}
+            for row in staff_availability
+        ]
     if not isinstance(intervals, list):
         raise BookingConfigurationError("Business opening hours must be a list.")
     if not intervals:
@@ -136,6 +149,10 @@ def get_available_slots(
         Appointment.start_time < day_end,
         Appointment.end_time > day_start,
     )
+    if staff_id is not None:
+        appointments_statement = appointments_statement.where(
+            Appointment.staff_id == staff_id
+        )
     if exclude_appointment_id is not None:
         appointments_statement = appointments_statement.where(
             Appointment.id != exclude_appointment_id
@@ -306,6 +323,7 @@ def book_appointment(
     customer_phone: str,
     customer_email: str | None,
     start_time: datetime,
+    staff_id: int | None = None,
 ) -> tuple[Appointment, str]:
     management_token = secrets.token_urlsafe(32)
     token_hash = hash_management_token(management_token)
@@ -318,6 +336,18 @@ def book_appointment(
             if business is None:
                 raise BusinessNotFoundError("Business not found.")
             service = _get_service(db, business_id, service_id, lock=True)
+            if staff_id is not None:
+                staff = db.scalar(
+                    select(Staff).where(
+                        Staff.id == staff_id,
+                        Staff.business_id == business_id,
+                        Staff.is_active.is_(True),
+                    )
+                )
+                if staff is None:
+                    raise BookingConfigurationError(
+                        "Active staff member not found for this business."
+                    )
             local_date = _local_date_for_start(business, start_time)
             availability = get_available_slots(
                 db,
@@ -325,6 +355,7 @@ def book_appointment(
                 service_id,
                 local_date,
                 service=service,
+                staff_id=staff_id,
             )
             normalized_start = _normalize_requested_slot(
                 start_time,
@@ -349,6 +380,7 @@ def book_appointment(
                 start_time=normalized_start,
                 end_time=normalized_end,
                 status="confirmed",
+                staff_id=staff_id,
                 manage_token_hash=token_hash,
             )
             db.add(appointment)

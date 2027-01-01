@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.database.connection import SessionLocal
-from app.database.models import Business
+from app.database.models import Business, FeatureEntitlement
 
 
 def _as_utc(value: datetime | None) -> datetime | None:
@@ -63,6 +63,94 @@ def subscription_features_allowed(
         return False
     grace_ends_at = expires_at + timedelta(days=settings.SUBSCRIPTION_GRACE_DAYS)
     return current_time <= grace_ends_at
+
+
+CORE_FEATURE_CODES = {
+    "starter": (
+        "ai_receptionist",
+        "booking",
+        "hosted_booking_page",
+        "customer_crm",
+        "email",
+    ),
+    "professional": (
+        "ai_receptionist",
+        "booking",
+        "hosted_booking_page",
+        "customer_crm",
+        "email",
+        "whatsapp",
+        "human_handoff",
+    ),
+    "business": (
+        "ai_receptionist",
+        "booking",
+        "hosted_booking_page",
+        "customer_crm",
+        "email",
+        "whatsapp",
+        "human_handoff",
+        "advanced_analytics",
+    ),
+}
+
+
+def sync_core_entitlements(
+    db: Session,
+    business: Business,
+) -> None:
+    allowed = subscription_features_allowed(business)
+    feature_codes = set(CORE_FEATURE_CODES.get(business.subscription_plan or "", ()))
+    for code in (
+        "ai_receptionist",
+        "booking",
+        "hosted_booking_page",
+        "customer_crm",
+        "email",
+        "whatsapp",
+        "human_handoff",
+        "advanced_analytics",
+    ):
+        entitlement = db.scalar(
+            select(FeatureEntitlement).where(
+                FeatureEntitlement.business_id == business.id,
+                FeatureEntitlement.feature_code == code,
+            )
+        )
+        if entitlement is None:
+            entitlement = FeatureEntitlement(
+                business_id=business.id,
+                feature_code=code,
+            )
+            db.add(entitlement)
+        entitlement.is_enabled = allowed and code in feature_codes
+        entitlement.source = "subscription"
+        entitlement.expires_at = business.subscription_expires_at
+    db.commit()
+
+
+def feature_entitlement_enabled(
+    db: Session,
+    business: Business,
+    feature_code: str,
+) -> bool:
+    now = datetime.now(timezone.utc)
+    entitlement = db.scalar(
+        select(FeatureEntitlement).where(
+            FeatureEntitlement.business_id == business.id,
+            FeatureEntitlement.feature_code == feature_code,
+        )
+    )
+    if entitlement is not None:
+        if entitlement.expires_at is not None:
+            expires_at = _as_utc(entitlement.expires_at)
+            if expires_at is not None and now > expires_at:
+                return False
+        if entitlement.is_enabled:
+            return True
+    if feature_code in CORE_FEATURE_CODES.get(business.subscription_plan or "", ()):
+        return subscription_features_allowed(business)
+    return False
 
 
 def run_subscription_expiration_scan() -> int:

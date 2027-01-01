@@ -20,7 +20,7 @@ def initialize_database() -> None:
             "whatsapp_phone_number_id",
             "whatsapp_access_token_encrypted",
         },
-        "appointments": {"end_time", "manage_token_hash"},
+        "appointments": {"end_time", "manage_token_hash", "staff_id"},
         "conversations": {
             "public_token_hash",
             "channel",
@@ -32,6 +32,7 @@ def initialize_database() -> None:
             "summary",
             "summary_updated_at",
             "last_read_message_id",
+            "assigned_staff_id",
         },
         "messages": {"external_message_id"},
     }
